@@ -108,7 +108,15 @@ done
 sed -i "s@^expired_days=.*@expired_days=${expired_days}@" ./options.conf
 
 if [ "${content_bk}" != '2' ]; then
-  databases=`${db_install_dir}/bin/mysql -uroot -p$dbrootpwd -e "show databases\G" | grep Database | awk '{print $2}' | grep -Evw "(performance_schema|information_schema|mysql|sys)"`
+  if ! database_output=$("${db_install_dir}/bin/mysql" -uroot -p"$dbrootpwd" --batch --skip-column-names -e "SHOW DATABASES;"); then
+    echo "${CWARNING}Unable to retrieve the database list. Please check the MySQL service and credentials.${CEND}"
+    exit 1
+  fi
+  databases=$(printf '%s\n' "$database_output" | grep -Evw '(performance_schema|information_schema|mysql|sys)')
+  if [ -z "${databases}" ]; then
+    echo "${CWARNING}No user databases were found; database backup setup cannot continue.${CEND}"
+    exit 1
+  fi
   while :; do echo
     echo "Please enter one or more name for database, separate multiple database names with commas: "
     read -e -p "(Default database: `echo $databases | tr ' ' ','`) " db_name
