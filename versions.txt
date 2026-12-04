@@ -89,7 +89,13 @@ libmcrypt_ver=2.5.8
 mcrypt_ver=2.6.8
 mhash_ver=0.9.9.9
 freetype_ver=2.15.0
-icu4c_ver=63_1
+# ICU versions tested with the PHP intl extension. Keep each ABI in its own prefix
+# so multiple PHP versions can coexist without sharing incompatible ICU headers.
+icu4c_php53_70_ver=60_3
+icu4c_php71_72_ver=67_1
+icu4c_php73_ver=69_1
+icu4c_php74_80_ver=74_2
+icu4c_php81_86_ver=78_3
 libsodium_ver=1.0.22
 libsodium_up_ver=1.0.22
 libzip_ver=1.12.1

@@ -615,6 +615,8 @@ Install_PHP_With_Fallback() {
     fi
   fi
 
+  . "${oneinstack_dir}/include/php_icu.sh"
+  PHP_Prepare_ICU "${ver_code}" || return 1
   . "${source_script}"
   "${source_func}"
 }
