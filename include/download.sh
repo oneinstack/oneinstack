@@ -78,6 +78,19 @@ Download_src() {
     urls+=("https://raw.githubusercontent.com/oneinstack/oneinstack/main/src/php-7.4-CVE-2026-1119.patch")
   elif [ "${filename}" == "php-8.1-CVE-2026-109618-109619.patch" ]; then
     urls+=("https://github.com/php/php-src/commit/1d7dec178a094e6e75b229ce22754045f8c6070a.patch")
+  elif [[ "${filename}" =~ ^openssl-([0-9]+\.[0-9]+\.[0-9]+[a-z]?)\.tar\.gz$ ]]; then
+    if [[ "${BASH_REMATCH[1]}" =~ ^[3-9]\. ]]; then
+      urls+=("https://github.com/openssl/openssl/releases/download/openssl-${BASH_REMATCH[1]}/${filename}")
+      urls+=("https://www.openssl.org/source/${filename}")
+    else
+      urls+=("https://www.openssl.org/source/${filename}")
+      urls+=("https://www.openssl.org/source/old/${BASH_REMATCH[1]%[a-z]}/${filename}")
+      urls+=("https://github.com/openssl/openssl/releases/download/OpenSSL_${BASH_REMATCH[1]//./_}/${filename}")
+    fi
+  elif [[ "${filename}" =~ ^openresty-[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz$ ]]; then
+    urls+=("https://openresty.org/download/${filename}")
+  elif [[ "${filename}" =~ ^httpd-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz$ ]]; then
+    urls+=("https://archive.apache.org/dist/httpd/${filename}")
   elif [[ "${filename}" =~ ^nginx-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz$ ]]; then
     urls+=("https://nginx.org/download/${filename}")
   elif [[ "${filename}" =~ ^pcre2-([0-9]+\.[0-9]+)\.tar\.gz$ ]]; then

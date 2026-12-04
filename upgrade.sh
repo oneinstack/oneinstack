@@ -39,6 +39,7 @@ pushd ${oneinstack_dir} > /dev/null
 . ./include/upgrade_memcached.sh
 . ./include/upgrade_phpmyadmin.sh
 . ./include/upgrade_nodejs.sh
+. ./include/upgrade_openssl.sh
 . ./include/upgrade_oneinstack.sh
 
 # get the out ip country
@@ -61,13 +62,14 @@ Show_Help() {
   --memcached    [version]    Upgrade Memcached
   --phpmyadmin   [version]    Upgrade phpMyAdmin
   --nodejs       [version]    Upgrade Nodejs
+  --openssl      [version]    Upgrade OpenSSL (standalone & linked Nginx/OpenResty/Apache)
   --oneinstack                Upgrade OneinStack latest
   --acme.sh                   Upgrade acme.sh latest
   "
 }
 
 ARG_NUM=$#
-TEMP=`getopt -o h --long help,nginx:,tengine:,openresty:,apache:,tomcat:,db:,postgresql:,php:,redis:,valkey:,memcached:,phpmyadmin:,nodejs:,node:,oneinstack,acme.sh -- "$@" 2>/dev/null`
+TEMP=`getopt -o h --long help,nginx:,tengine:,openresty:,apache:,tomcat:,db:,postgresql:,php:,redis:,valkey:,memcached:,phpmyadmin:,nodejs:,node:,openssl:,oneinstack,acme.sh -- "$@" 2>/dev/null`
 
 [ $? != 0 ] && echo "${CWARNING}ERROR: unknown argument! ${CEND}" && Show_Help && exit 1
 eval set -- "${TEMP}"
@@ -116,6 +118,9 @@ while :; do
     --nodejs|--node)
       nodejs_flag=y; NEW_nodejs_ver=$2; shift 2
       ;;
+    --openssl)
+      openssl_flag=y; NEW_openssl_ver=$2; shift 2
+      ;;
     --oneinstack)
       NEW_oneinstack_ver=latest; shift 1
       ;;
@@ -148,12 +153,13 @@ What Are You Doing?
 \t${CMSG}11${CEND}. Upgrade OneinStack latest
 \t${CMSG}12${CEND}. Upgrade acme.sh latest
 \t${CMSG}13${CEND}. Upgrade PostgreSQL (minor or major version)
+\t${CMSG}14${CEND}. Upgrade OpenSSL
 \t${CMSG} q${CEND}. Exit
 "
     echo
     read -e -p "Please input the correct option: " Upgrade_flag
-    if [[ ! "${Upgrade_flag}" =~ ^[1-9,q]$|^1[0-3]$ ]]; then
-      echo "${CWARNING}input error! Please only input 1~13 and q${CEND}"
+    if [[ ! "${Upgrade_flag}" =~ ^[1-9,q]$|^1[0-4]$ ]]; then
+      echo "${CWARNING}input error! Please only input 1~14 and q${CEND}"
     else
       case "${Upgrade_flag}" in
         1)
@@ -211,6 +217,9 @@ What Are You Doing?
         13)
           Upgrade_PostgreSQL
           ;;
+        14)
+          Upgrade_OpenSSL
+          ;;
         q)
           type check_os_eol >/dev/null 2>&1 && check_os_eol
           exit
@@ -236,6 +245,7 @@ else
   [ "${memcached_flag}" == 'y' ] && Upgrade_Memcached
   [ "${phpmyadmin_flag}" == 'y' ] && Upgrade_phpMyAdmin
   [ "${nodejs_flag}" == 'y' ] && Upgrade_Nodejs
+  [ "${openssl_flag}" == 'y' ] && { Upgrade_OpenSSL || exit $?; }
   [ "${NEW_oneinstack_ver}" == 'latest' ] && Upgrade_OneinStack
   if [ "${NEW_acme_ver}" == 'latest' ]; then
     if [ -e ~/.acme.sh/acme.sh ]; then
