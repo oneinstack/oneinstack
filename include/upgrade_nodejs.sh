@@ -16,9 +16,19 @@ Upgrade_Nodejs() {
   if [ -n "${glibc_ver}" ] && [ "$(printf '%s\n' 2.28 "${glibc_ver}" | sort -V | head -n1)" != "2.28" ]; then
     Latest_nodejs_ver=${nodejs_oldver:-16.20.2}
   else
-    Latest_nodejs_ver=${nodejs_ver:-24.22.2}
+    case "${OLD_nodejs_ver%%.*}" in
+      24)
+        Latest_nodejs_ver=${nodejs24_ver:-24.23.0}
+        ;;
+      *)
+        Latest_nodejs_ver=${nodejs26_ver:-${nodejs_ver:-26.14.0}}
+        ;;
+    esac
   fi
   echo "Current Nodejs Version: ${CMSG}${OLD_nodejs_ver}${CEND}"
+  if [ -n "${nodejs26_ver}" ] && [ -n "${nodejs24_ver}" ] && [ "${Latest_nodejs_ver}" != "${nodejs_oldver:-16.20.2}" ]; then
+    echo "Available LTS Versions: Node.js 26 LTS (${CMSG}${nodejs26_ver}${CEND}), Node.js 24 LTS (${CMSG}${nodejs24_ver}${CEND})"
+  fi
   while :; do echo
     [ "${nodejs_flag}" != 'y' ] && read -e -p "Please input upgrade Nodejs Version(default: ${Latest_nodejs_ver}): " NEW_nodejs_ver
     NEW_nodejs_ver=${NEW_nodejs_ver:-${Latest_nodejs_ver}}

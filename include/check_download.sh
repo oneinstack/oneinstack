@@ -890,6 +890,17 @@ checkDownload() {
   # nodejs
   if [ "${nodejs_flag}" == 'y' ]; then
     echo "Download Nodejs..."
+    case "${nodejs_option}" in
+      3|16)
+        nodejs_ver=${nodejs_oldver}
+        ;;
+      2|24)
+        nodejs_ver=${nodejs24_ver}
+        ;;
+      1|26|"")
+        nodejs_ver=${nodejs26_ver:-${nodejs_ver}}
+        ;;
+    esac
     glibc_ver=$(ldd --version 2>&1 | head -n1 | grep -oE '[0-9]+\.[0-9]+$')
     [ -n "${glibc_ver}" ] && [ "$(printf '%s\n' 2.28 "${glibc_ver}" | sort -V | head -n1)" != "2.28" ] && nodejs_ver=${nodejs_oldver}
     [ "${OUTIP_STATE}"x == "China"x ] && DOWN_ADDR_NODE=https://mirrors.tuna.tsinghua.edu.cn/nodejs-release || DOWN_ADDR_NODE=https://nodejs.org/dist

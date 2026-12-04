@@ -62,7 +62,8 @@ Show_Help() {
                               sourceguardian,imagick,gmagick,fileinfo,imap,ldap,calendar,phalcon,
                               yaf,yar,redis,memcached,memcache,mongodb,swoole,xdebug,xlswriter,grpc,
                               igbinary,msgpack,zstd
-  --nodejs                    Install Nodejs
+  --nodejs                    Install Nodejs (default: Node.js 26 LTS)
+  --nodejs_option [1-3|26|24|16] Install Nodejs version (1/26: Node.js 26 LTS, 2/24: Node.js 24 LTS, 3/16: Node.js 16)
   --tomcat_option [1-5]       Install Tomcat version
   --jdk_option [1-4]          Install JDK version (1: JDK8, 2: JDK11, 3: JDK17, 4: JDK21)
   --db_option [0-22]          Install DB version (13: PostgreSQL 18, 15: MySQL 9.7 LTS, 16: Percona 8.4 LTS, 17: MariaDB 12.3 LTS, 18-21: PostgreSQL 17-14, 22: PostgreSQL 19)
@@ -82,7 +83,7 @@ Show_Help() {
   "
 }
 ARG_NUM=$#
-TEMP=`getopt -o hvV --long help,version,nginx_option:,apache,apache_mode_option:,apache_mpm_option:,php_option:,php_install_method:,mphp_ver:,mphp_addons,phpcache_option:,php_extensions:,nodejs,tomcat_option:,jdk_option:,db_option:,dbrootpwd:,dbclickhousepwd:,dbinstallmethod:,pureftpd,redis,valkey,memcached,clickhouse,phpmyadmin,ssh_port:,firewall,md5sum,reboot -- "$@" 2>/dev/null`
+TEMP=`getopt -o hvV --long help,version,nginx_option:,apache,apache_mode_option:,apache_mpm_option:,php_option:,php_install_method:,mphp_ver:,mphp_addons,phpcache_option:,php_extensions:,nodejs,nodejs_option:,tomcat_option:,jdk_option:,db_option:,dbrootpwd:,dbclickhousepwd:,dbinstallmethod:,pureftpd,redis,valkey,memcached,clickhouse,phpmyadmin,ssh_port:,firewall,md5sum,reboot -- "$@" 2>/dev/null`
 [ $? != 0 ] && echo "${CWARNING}ERROR: unknown argument! ${CEND}" && Show_Help && exit 1
 eval set -- "${TEMP}"
 while :; do
@@ -212,8 +213,23 @@ while :; do
     nodejs_flag=y
     shift 1
     [ -e "${nodejs_install_dir}/bin/node" ] && {
-      echo "${CWARNING}Nodejs already installed! ${CEND}"
-      unset nodejs_flag
+      [ -z "${nodejs_installed_warned}" ] && echo "${CWARNING}Nodejs already installed! ${CEND}"
+      nodejs_installed_warned=1
+      unset nodejs_flag nodejs_option
+    }
+    ;;
+  --nodejs_option)
+    nodejs_option=$2
+    nodejs_flag=y
+    shift 2
+    [[ ! ${nodejs_option} =~ ^(1|2|3|16|24|26)$ ]] && {
+      echo "${CWARNING}nodejs_option input error! Please only input 1(26), 2(24) or 3(16)${CEND}"
+      exit 1
+    }
+    [ -e "${nodejs_install_dir}/bin/node" ] && {
+      [ -z "${nodejs_installed_warned}" ] && echo "${CWARNING}Nodejs already installed! ${CEND}"
+      nodejs_installed_warned=1
+      unset nodejs_flag nodejs_option
     }
     ;;
   --tomcat_option)
@@ -929,7 +945,26 @@ if [ ${ARG_NUM} == 0 ]; then
     if [[ ! ${nodejs_flag} =~ ^[y,n]$ ]]; then
       echo "${CWARNING}input error! Please only input 'y' or 'n'${CEND}"
     else
-      [ "${nodejs_flag}" == 'y' -a -e "${nodejs_install_dir}/bin/node" ] && { echo "${CWARNING}Nodejs already installed! ${CEND}"; unset nodejs_flag; }
+      if [ "${nodejs_flag}" == 'y' ]; then
+        if [ -e "${nodejs_install_dir}/bin/node" ]; then
+          echo "${CWARNING}Nodejs already installed! ${CEND}"
+          unset nodejs_flag
+        else
+          while :; do echo
+            echo 'Please select a version of the Nodejs:'
+            echo -e "\t${CMSG}1${CEND}. Install Node.js 26 LTS (${nodejs26_ver})"
+            echo -e "\t${CMSG}2${CEND}. Install Node.js 24 LTS (${nodejs24_ver})"
+            echo -e "\t${CMSG}3${CEND}. Install Node.js 16 (${nodejs_oldver}, CentOS 7 / glibc < 2.28)"
+            read -e -p "Please input a number:(Default 1 press Enter) " nodejs_option
+            nodejs_option=${nodejs_option:-1}
+            if [[ ! "${nodejs_option}" =~ ^(1|2|3|16|24|26)$ ]]; then
+              echo "${CWARNING}input error! Please only input number 1~3${CEND}"
+            else
+              break
+            fi
+          done
+        fi
+      fi
       break
     fi
   done

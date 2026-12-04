@@ -8,11 +8,11 @@
 - 提供多重安全优化
 - 提供多个数据库版本（MySQL-9.7 LTS、MySQL-8.4 LTS、MySQL-8.2、MySQL-8.0、MySQL-5.7、MySQL-5.6、MySQL-5.5、MariaDB-12.3 LTS、MariaDB-11.8 LTS、MariaDB-11.4 LTS、MariaDB-10.11、MariaDB-5.5、Percona-8.4 LTS、Percona-8.0、Percona-5.7、Percona-5.6、Percona-5.5、PostgreSQL-19.0、PostgreSQL-18.7、PostgreSQL-17.12、PostgreSQL-16.16、PostgreSQL-15.20、PostgreSQL-14.25、ClickHouse、MongoDB）
 - 提供多个PHP版本（PHP-8.6、PHP-8.5、PHP-8.4、PHP-8.3、PHP-8.2、PHP-8.1、PHP-8.0、PHP-7.4、PHP-7.3、PHP-7.2、PHP-7.1、PHP-7.0、PHP-5.6、PHP-5.5、PHP-5.4、PHP-5.3），在支持 DNF 的 RHEL 8+/Fedora 系统默认优先使用 DNF（Remi SCL）、在 Debian/Ubuntu 系统默认优先使用 APT（Sury/Ondřej）包管理器安装，失败自动回退到源码编译（可通过 `--php_install_method source` 强制源码编译）
-- 提供Nginx（原生支持 HTTP/3 & QUIC、OpenSSL 3.5.8）、Tengine、OpenResty、Caddy、Apache和ngx_lua_waf
+- 提供Nginx（原生支持 HTTP/3 & QUIC、OpenSSL 3.5.10）、Tengine、OpenResty、Caddy、Apache和ngx_lua_waf
 - 提供多个Tomcat版本（Tomcat-11、Tomcat-10、Tomcat-9、Tomcat-8、Tomcat-7）
 - 提供多个JDK版本（OpenJDK-8、OpenJDK-11、OpenJDK-17、OpenJDK-18）
 - 根据需求安装PHP缓存加速器（ZendOPcache、xcache、apcu、eAccelerator）和PHP扩展，包括ZendGuardLoader、ionCube、SourceGuardian、imagick、gmagick、fileinfo、imap、ldap、calendar、phalcon、yaf、yar、redis、memcached、memcache、mongodb、swoole、xdebug、xlswriter、grpc
-- 可选安装Nodejs、Pureftpd、phpMyAdmin
+- 可选安装Nodejs（Node.js 26 LTS / 24 LTS / 16）、Pureftpd、phpMyAdmin
 - 可选安装Valkey（开源Redis替代版）、Redis、Memcached
 - 使用Jemalloc优化MySQL、Nginx
 - 提供虚拟主机管理脚本，包含Let's Encrypt SSL与主流DNS服务商（Cloudflare、阿里云DNS、DNSPod）DNS-01泛域名证书自动化申请与续期

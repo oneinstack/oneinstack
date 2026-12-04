@@ -600,7 +600,7 @@ Upgrade_OpenSSL() {
   [ -x "${apache_install_dir}/bin/httpd" ] && has_apache=1
   [ -x "${tengine_install_dir}/sbin/nginx" ] && has_tengine=1
 
-  local Latest_openssl_ver="${openssl_ver:-3.5.9}"
+  local Latest_openssl_ver="${openssl_ver:-3.5.10}"
 
   echo
   echo "Current Standalone OpenSSL (${prefix}): ${CMSG}${OLD_openssl_ver:-Not installed}${CEND}"

@@ -6,7 +6,7 @@ tengine_ver=3.1.0
 openresty_ver=1.31.9.1
 openssl102_ver=1.0.2u
 openssl11_ver=1.1.1w
-openssl_ver=3.5.9
+openssl_ver=3.5.10
 
 tomcat11_ver=11.0.29
 tomcat10_ver=10.1.62
@@ -77,7 +77,9 @@ php85_ver=8.5.13
 php86_ver=8.6.0
 
 # Nodejs
-nodejs_ver=24.22.3
+nodejs26_ver=26.14.0
+nodejs24_ver=24.23.0
+nodejs_ver=${nodejs26_ver}
 # glibc < 2.28 (e.g. CentOS 7) cannot run Node.js 18+
 nodejs_oldver=16.20.2
 
@@ -137,7 +139,7 @@ pecl_redis_ver=6.3.0
 valkey_ver=9.2.1
 
 # Memcached
-memcached_ver=1.6.45
+memcached_ver=1.6.46
 libmemcached_ver=1.1.4
 libmemcached_oldver=1.0.18
 pecl_memcached_ver=3.4.0
