@@ -1098,6 +1098,8 @@ case "${db_option}" in
   0)
     . include/mysql-8.4.sh
     Install_MySQL84 2>&1 | tee -a ${oneinstack_dir}/install.log
+    mysql84_status=${PIPESTATUS[0]}
+    [ "${mysql84_status}" -ne 0 ] && exit "${mysql84_status}"
     ;;
   1)
     . include/mysql-8.0.sh
@@ -1536,6 +1538,10 @@ fi
 # Starting DB
 [ -d "/etc/mysql" ] && /bin/mv /etc/mysql{,_bk}
 [ -d "${db_install_dir}/support-files" ] && [ -z "`ps -ef 2>/dev/null | grep mysqld_safe | grep -v grep`" ] && { command -v service >/dev/null 2>&1 && service mysqld start || /etc/init.d/mysqld start; }
+if [ "${db_option}" == "0" ] && ! Wait_MySQL84 "${dbrootpwd}"; then
+  echo "${CFAILURE}MySQL did not become ready after startup. Check ${mysql_data_dir}/mysql-error.log. ${CEND}"
+  exit 1
+fi
 
 # reload php
 [ -e "${php_install_dir}/sbin/php-fpm" ] && { systemctl reload php-fpm 2>/dev/null || service php-fpm reload 2>/dev/null || kill -USR2 `cat ${php_install_dir}/var/run/php-fpm.pid 2>/dev/null` 2>/dev/null; }
