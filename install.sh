@@ -357,7 +357,7 @@ if [ "${db_option}" == '15' ]; then
     exit 1
   }
   MySQL97_OS_Supported || {
-    echo "${CWARNING}MySQL 9.7 requires x86_64 with RHEL 8+, Debian 12+, or Ubuntu 22+.${CEND}"
+    echo "${CWARNING}MySQL 9.7 requires x86_64 or aarch64 with RHEL 8+, Debian 12+, or Ubuntu 22+.${CEND}"
     exit 1
   }
 fi
@@ -684,7 +684,7 @@ if [ ${ARG_NUM} == 0 ]; then
             # choose install methods
             if [ "${db_option}" == '15' ]; then
               MySQL97_OS_Supported || {
-                echo "${CWARNING}MySQL 9.7 requires x86_64 with RHEL 8+, Debian 12+, or Ubuntu 22+.${CEND}"
+                echo "${CWARNING}MySQL 9.7 requires x86_64 or aarch64 with RHEL 8+, Debian 12+, or Ubuntu 22+.${CEND}"
                 unset db_option
                 break
               }
@@ -1032,7 +1032,7 @@ OUTIP_STATE=$(./include/ois.${ARCH} ip_state)
 # Check download source packages
 . ./include/check_download.sh
 
-[ "${armplatform}" == "y" ] && dbinstallmethod=2
+[ "${armplatform}" == "y" ] && [ "${db_option}" != '15' ] && dbinstallmethod=2
 checkDownload 2>&1 | tee -a ${oneinstack_dir}/install.log
 [ "${PIPESTATUS[0]}" -ne 0 ] && exit 1
 

@@ -177,13 +177,27 @@ checkDownload() {
       15)
         DOWN_ADDR_MYSQL=${mirror_link}/oneinstack/src
         DOWN_ADDR_MYSQL_BK=https://cdn.mysql.com/Downloads/MySQL-9.7
-        FILE_NAME=mysql-${mysql97_ver}-linux-glibc2.28-x86_64.tar.xz
+        mysql97_arch=$(MySQL97_Arch) || {
+          echo "${CFAILURE}MySQL 9.7 requires x86_64 or aarch64 architecture.${CEND}"
+          return 1
+        }
+        FILE_NAME=mysql-${mysql97_ver}-linux-glibc2.28-${mysql97_arch}.tar.xz
         echo "Download MySQL 9.7 LTS binary package..."
-        src_url=${DOWN_ADDR_MYSQL}/${FILE_NAME} && Download_src
-        src_url=${DOWN_ADDR_MYSQL}/${FILE_NAME}.md5 && Download_src
+        if [ "${DOWN_ADDR_MYSQL}" != "https://cdn.oneinstack.com/oneinstack/src" ]; then
+          src_url=${DOWN_ADDR_MYSQL}/${FILE_NAME} && Download_src no_kill
+        fi
+        src_url=${DOWN_ADDR_MYSQL_BK}/${FILE_NAME} && Download_src
+        src_url=${DOWN_ADDR_MYSQL}/${FILE_NAME}.md5 && Download_src no_kill
 
-        MYSQL_TAR_MD5=$(awk '{print $1}' ${FILE_NAME}.md5 2>/dev/null)
-        [ -z "${MYSQL_TAR_MD5}" ] && MYSQL_TAR_MD5="${mysql97_md5}"
+        MYSQL_TAR_MD5=$(awk '{print $1}' "${FILE_NAME}.md5" 2>/dev/null)
+        [[ "${MYSQL_TAR_MD5}" =~ ^[0-9a-fA-F]{32}$ ]] || MYSQL_TAR_MD5=""
+        if [ -z "${MYSQL_TAR_MD5}" ]; then
+          if [ "${mysql97_arch}" == 'aarch64' ]; then
+            MYSQL_TAR_MD5="${mysql97_aarch64_md5}"
+          else
+            MYSQL_TAR_MD5="${mysql97_md5}"
+          fi
+        fi
         if [ -n "${MYSQL_TAR_MD5}" ] && [ "$(md5sum "${FILE_NAME}" | awk '{print $1}')" != "${MYSQL_TAR_MD5}" ]; then
           rm -f "${FILE_NAME}"
           wget --limit-rate=100M --tries=3 -c "${DOWN_ADDR_MYSQL_BK}/${FILE_NAME}"

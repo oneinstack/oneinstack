@@ -1,14 +1,18 @@
 #!/bin/bash
-# MySQL 9.7 LTS installer for modern x86_64 Linux distributions.
+# MySQL 9.7 LTS installer for modern x86_64 and aarch64 Linux distributions.
 
 Install_MySQL97() {
-  local mysql97_package="mysql-${mysql97_ver}-linux-glibc2.28-x86_64"
-  local existing_entry mysql_ready=0
+  local mysql97_arch mysql97_package existing_entry mysql_ready=0
 
   MySQL97_OS_Supported || {
-    echo "${CFAILURE}MySQL 9.7 requires x86_64 with RHEL 8+, Debian 12+, or Ubuntu 22+. ${CEND}"
+    echo "${CFAILURE}MySQL 9.7 requires x86_64 or aarch64 with RHEL 8+, Debian 12+, or Ubuntu 22+. ${CEND}"
     return 1
   }
+  mysql97_arch=$(MySQL97_Arch) || {
+    echo "${CFAILURE}MySQL 9.7 requires x86_64 or aarch64 architecture. ${CEND}"
+    return 1
+  }
+  mysql97_package="mysql-${mysql97_ver}-linux-glibc2.28-${mysql97_arch}"
   [ "${dbinstallmethod}" != '1' ] && {
     echo "${CFAILURE}MySQL 9.7 supports binary installation only. ${CEND}"
     return 1

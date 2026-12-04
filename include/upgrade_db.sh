@@ -11,7 +11,14 @@
 Upgrade_DB() {
   pushd ${oneinstack_dir}/src > /dev/null
   [ ! -e "${db_install_dir}/bin/mysql" ] && echo "${CWARNING}MySQL/MariaDB/Percona is not installed on your system! ${CEND}" && exit 1
-  [ "${armplatform}" == 'y' ] && echo "${CWARNING}The arm architecture operating system does not support upgrading MySQL/MariaDB/Percona! ${CEND}" && exit 1
+
+  if [ "${ARCH}" == 'x86_64' ]; then
+    DB_arch=x86_64
+  elif [[ "${ARCH}" =~ ^(aarch64|arm64)$ ]]; then
+    DB_arch=aarch64
+  else
+    DB_arch="${ARCH}"
+  fi
 
   # check db passwd
   while :; do
@@ -41,8 +48,8 @@ Upgrade_DB() {
     DB=Percona
     OLD_db_ver=${OLD_db_ver_tmp}
   else
-    #[ "${OUTIP_STATE}"x == "China"x ] && DOWN_ADDR=http://mirrors.ustc.edu.cn/mysql-ftp/Downloads || DOWN_ADDR=http://cdn.mysql.com/Downloads
-    DOWN_ADDR=http://cdn.mysql.com/Downloads
+    #[ "${OUTIP_STATE}"x == "China"x ] && DOWN_ADDR=http://mirrors.ustc.edu.cn/mysql-ftp/Downloads || DOWN_ADDR=https://cdn.mysql.com/Downloads
+    DOWN_ADDR=https://cdn.mysql.com/Downloads
     DB=MySQL
     OLD_db_ver=${OLD_db_ver_tmp%%-log}
   fi
@@ -60,36 +67,47 @@ Upgrade_DB() {
     [ "${db_flag}" != 'y' ] && read -e -p "Please input upgrade ${DB} Version(example: ${OLD_db_ver}): " NEW_db_ver
     if [ `echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'` == `echo ${OLD_db_ver} | awk -F. '{print $1"."$2}'` ]; then
       if [ "${DB}" == 'MariaDB' ]; then
-        DB_filename=mariadb-${NEW_db_ver}-linux-systemd-x86_64
-        DB_URL=${DOWN_ADDR}/mariadb-${NEW_db_ver}/bintar-linux-systemd-x86_64/${DB_filename}.tar.gz
+        DB_filename=mariadb-${NEW_db_ver}-linux-systemd-${DB_arch}
+        DB_archive=${DB_filename}.tar.gz
+        DB_URL=${DOWN_ADDR}/mariadb-${NEW_db_ver}/bintar-linux-systemd-${DB_arch}/${DB_archive}
       elif [ "${DB}" == 'Percona' ]; then
         if [[ "`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`" =~ ^5.[5-6]$ ]]; then
           perconaVerStr1=$(echo ${NEW_db_ver} | sed "s@-@-rel@")
         else
           perconaVerStr1=${NEW_db_ver}
         fi
-        if [[ "`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`" =~ ^8.0$ ]]; then
-           DB_filename=Percona-Server-${perconaVerStr1}-Linux.x86_64.glibc2.28
+        if [[ "`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`" =~ ^8.4$ ]]; then
+           DB_filename=Percona-Server-${perconaVerStr1}-Linux.${DB_arch}.glibc2.28-minimal
+        elif [[ "`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`" =~ ^8.0$ ]]; then
+           DB_filename=Percona-Server-${perconaVerStr1}-Linux.${DB_arch}.glibc2.28
         elif [[ "`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`" =~ ^5.7$ ]]; then
-           DB_filename=Percona-Server-${perconaVerStr1}-Linux.x86_64.glibc2.17
+           DB_filename=Percona-Server-${perconaVerStr1}-Linux.${DB_arch}.glibc2.17
         else
-           DB_filename=Percona-Server-${perconaVerStr1}-Linux.x86_64.${sslLibVer}
+           DB_filename=Percona-Server-${perconaVerStr1}-Linux.${DB_arch}.${sslLibVer}
         fi
-        DB_URL=https://downloads.percona.com/downloads/Percona-Server-`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`/Percona-Server-${NEW_db_ver}/binary/tarball/${DB_filename}.tar.gz
+        DB_archive=${DB_filename}.tar.gz
+        DB_URL=https://downloads.percona.com/downloads/Percona-Server-`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`/Percona-Server-${NEW_db_ver}/binary/tarball/${DB_archive}
       elif [ "${DB}" == 'MySQL' ]; then
         if [[ "`echo ${NEW_db_ver} | awk -F. '{print $1}'`" =~ ^(8|9)$ ]]; then
-          DB_filename=mysql-${NEW_db_ver}-linux-glibc${mysql_glibc:-2.28}-x86_64
-          DB_URL=${DOWN_ADDR}/MySQL-`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`/${DB_filename}.tar.xz
+          DB_filename=mysql-${NEW_db_ver}-linux-glibc${mysql_glibc:-2.28}-${DB_arch}
+          DB_archive=${DB_filename}.tar.xz
+          DB_URL=${DOWN_ADDR}/MySQL-`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`/${DB_archive}
         else
-          DB_filename=mysql-${NEW_db_ver}-linux-glibc2.12-x86_64
-          DB_URL=${DOWN_ADDR}/MySQL-`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`/${DB_filename}.tar.gz
+          DB_filename=mysql-${NEW_db_ver}-linux-glibc2.12-${DB_arch}
+          DB_archive=${DB_filename}.tar.gz
+          DB_URL=${DOWN_ADDR}/MySQL-`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`/${DB_archive}
         fi
       fi
-      [ ! -e "`ls ${DB_filename}.tar.?z 2>/dev/null`" ] && wget --no-check-certificate -c ${DB_URL} > /dev/null 2>&1
-      if [ -e "`ls ${DB_filename}.tar.?z 2>/dev/null`" ]; then
-        echo "Download [${CMSG}`ls ${DB_filename}.tar.?z 2>/dev/null`${CEND}] successfully! "
+      if [ ! -s "${DB_archive}" ] && [ -n "${mirror_link}" ]; then
+        wget --no-check-certificate -c "${mirror_link}/oneinstack/src/${DB_archive}" > /dev/null 2>&1 || rm -f "${DB_archive}"
+      fi
+      if [ ! -s "${DB_archive}" ]; then
+        wget --no-check-certificate -c "${DB_URL}" > /dev/null 2>&1 || rm -f "${DB_archive}"
+      fi
+      if [ -s "${DB_archive}" ]; then
+        echo "Download [${CMSG}${DB_archive}${CEND}] successfully! "
       else
-        echo "${CWARNING}${DB} version does not exist! ${CEND}"
+        echo "${CWARNING}${DB} ${NEW_db_ver} (${DB_arch}) binary package does not exist! ${CEND}"
       fi
       break
     else
@@ -98,8 +116,8 @@ Upgrade_DB() {
     fi
   done
 
-  if [ -e "`ls ${DB_filename}.tar.?z 2>/dev/null`" ]; then
-    echo "[${CMSG}`ls ${DB_filename}.tar.?z 2>/dev/null`${CEND}] found"
+  if [ -s "${DB_archive}" ]; then
+    echo "[${CMSG}${DB_archive}${CEND}] found"
     if [ "${db_flag}" != 'y' ]; then
       echo "Press Ctrl+c to cancel or Press any key to continue..."
       char=`get_char`

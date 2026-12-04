@@ -205,9 +205,17 @@ fi
 
 THREAD=$(grep 'processor' /proc/cpuinfo | sort -u | wc -l)
 
-# MySQL 9.7 generic binaries require a modern x86_64 userspace.
+# MySQL 9.7 generic binaries require a modern x86_64 or aarch64 userspace.
+MySQL97_Arch() {
+  case "${ARCH}" in
+    x86_64) echo "x86_64" ;;
+    aarch64|arm64) echo "aarch64" ;;
+    *) return 1 ;;
+  esac
+}
+
 MySQL97_OS_Supported() {
-  [ "${ARCH}" != 'x86_64' ] && return 1
+  MySQL97_Arch >/dev/null || return 1
 
   case "${Family}" in
     rhel) [ "${RHEL_ver:-0}" -ge 8 ] ;;

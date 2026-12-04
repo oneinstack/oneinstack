@@ -62,8 +62,8 @@ installDepsDebian() {
 # Every step is guarded, so it is safe to run on every install.sh invocation.
 fixDebianCompatLibs() {
   if [ ${Debian_ver} -ge 13 >/dev/null 2>&1 ] || [ ${Ubuntu_ver} -ge 24 >/dev/null 2>&1 ]; then
-    for Package in libncurses6 libtinfo6 libncurses-dev libaio1t64 libaio-dev; do
-      dpkg -s ${Package} > /dev/null 2>&1 || apt-get --no-install-recommends -y install ${Package}
+    for Package in libncurses6 libtinfo6 libncurses-dev libaio1t64 libaio-dev libnuma1; do
+      dpkg -s ${Package} > /dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends -y install ${Package}
     done
   fi
   Deb_Multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || echo "$(uname -m)-linux-gnu")
