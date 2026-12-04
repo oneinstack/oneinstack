@@ -8,6 +8,37 @@
 #       https://oneinstack.com
 #       https://github.com/oneinstack/oneinstack
 
+Wait_MySQL84() {
+  local password="${1:-}"
+  local mysqladmin_args=(--no-defaults --protocol=socket --socket=/tmp/mysql.sock -uroot)
+  local i
+
+  if [ -n "${password}" ]; then
+    mysqladmin_args+=("--password=${password}")
+  fi
+
+  for ((i=1; i<=60; i++)); do
+    if "${mysql_install_dir}/bin/mysqladmin" "${mysqladmin_args[@]}" ping >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+MySQL84_Fail() {
+  local message="$1"
+  echo "${CFAILURE}${message} ${CEND}"
+  if [ -x /etc/init.d/mysqld ]; then
+    if command -v service >/dev/null 2>&1; then
+      service mysqld stop >/dev/null 2>&1 || /etc/init.d/mysqld stop >/dev/null 2>&1 || true
+    else
+      /etc/init.d/mysqld stop >/dev/null 2>&1 || true
+    fi
+  fi
+  return 1
+}
+
 Install_MySQL84() {
   pushd ${oneinstack_dir}/src > /dev/null
   id -u mysql >/dev/null 2>&1
@@ -58,7 +89,7 @@ Install_MySQL84() {
   else
     rm -rf ${mysql_install_dir}
     echo "${CFAILURE}MySQL install failed, Please contact the author! ${CEND}" && grep -Ew 'NAME|ID|ID_LIKE|VERSION_ID|PRETTY_NAME' /etc/os-release
-    kill -9 $$; exit 1;
+    return 1
   fi
 
   /bin/cp ${mysql_install_dir}/support-files/mysql.server /etc/init.d/mysqld
@@ -197,23 +228,42 @@ EOF
   ${mysql_install_dir}/bin/mysqld --initialize-insecure --user=mysql --basedir=${mysql_install_dir} --datadir=${mysql_data_dir}
   if [ $? -ne 0 ]; then
     echo "${CFAILURE}MySQL initialize failed! Check missing shared libraries: ldd ${mysql_install_dir}/bin/mysqld | grep 'not found' ${CEND}"
-    kill -9 $$; exit 1;
+    return 1
   fi
 
   [ "${Wsl}" == true ] && chmod 600 /etc/my.cnf
   chown mysql:mysql -R ${mysql_data_dir}
   [ -d "/etc/mysql" ] && /bin/mv /etc/mysql{,_bk}
   command -v service >/dev/null 2>&1 && service mysqld start || /etc/init.d/mysqld start
+  if ! Wait_MySQL84; then
+    MySQL84_Fail "MySQL did not become ready within 60 seconds. Check ${mysql_data_dir}/mysql-error.log."
+    return 1
+  fi
   [ -z "$(grep ^'export PATH=' /etc/profile)" ] && echo "export PATH=${mysql_install_dir}/bin:\$PATH" >> /etc/profile
   [ -n "$(grep ^'export PATH=' /etc/profile)" -a -z "$(grep ${mysql_install_dir} /etc/profile)" ] && sed -i "s@^export PATH=\(.*\)@export PATH=${mysql_install_dir}/bin:\1@" /etc/profile
   . /etc/profile
 
-  ${mysql_install_dir}/bin/mysql -uroot -hlocalhost -e "create user root@'127.0.0.1' identified by \"${dbrootpwd}\";"
-  ${mysql_install_dir}/bin/mysql -uroot -hlocalhost -e "grant all privileges on *.* to root@'127.0.0.1' with grant option;"
-  ${mysql_install_dir}/bin/mysql -uroot -hlocalhost -e "grant all privileges on *.* to root@'localhost' with grant option;"
-  ${mysql_install_dir}/bin/mysql -uroot -hlocalhost -e "alter user root@'localhost' identified by \"${dbrootpwd}\";"
+  if ! ${mysql_install_dir}/bin/mysql -uroot -hlocalhost -e "create user root@'127.0.0.1' identified by \"${dbrootpwd}\";"; then
+    MySQL84_Fail "MySQL root account creation failed. Check ${mysql_data_dir}/mysql-error.log."
+    return 1
+  fi
+  if ! ${mysql_install_dir}/bin/mysql -uroot -hlocalhost -e "grant all privileges on *.* to root@'127.0.0.1' with grant option;"; then
+    MySQL84_Fail "MySQL root@127.0.0.1 grants failed. Check ${mysql_data_dir}/mysql-error.log."
+    return 1
+  fi
+  if ! ${mysql_install_dir}/bin/mysql -uroot -hlocalhost -e "grant all privileges on *.* to root@'localhost' with grant option;"; then
+    MySQL84_Fail "MySQL root@localhost grants failed. Check ${mysql_data_dir}/mysql-error.log."
+    return 1
+  fi
+  if ! ${mysql_install_dir}/bin/mysql -uroot -hlocalhost -e "alter user root@'localhost' identified by \"${dbrootpwd}\";"; then
+    MySQL84_Fail "MySQL root password setup failed. Check ${mysql_data_dir}/mysql-error.log."
+    return 1
+  fi
   # RESET MASTER was removed in MySQL 8.4, replaced by RESET BINARY LOGS AND GTIDS
-  ${mysql_install_dir}/bin/mysql -uroot -p${dbrootpwd} -e "reset binary logs and gtids;"
+  if ! ${mysql_install_dir}/bin/mysql -uroot "-p${dbrootpwd}" -e "reset binary logs and gtids;"; then
+    MySQL84_Fail "MySQL binary log initialization failed. Check ${mysql_data_dir}/mysql-error.log."
+    return 1
+  fi
   rm -rf /etc/ld.so.conf.d/{mysql,mariadb,percona}*.conf
   [ -e "${mysql_install_dir}/my.cnf" ] && rm -f ${mysql_install_dir}/my.cnf
   echo "${mysql_install_dir}/lib" > /etc/ld.so.conf.d/z-mysql.conf
