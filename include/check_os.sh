@@ -101,12 +101,14 @@ elif [[ "${Platform}" =~ ^ubuntu$|^linuxmint$|^elementary$ ]]; then
   fi
 else
   echo "${CFAILURE}Does not support this OS ${CEND}"
+  echo "${CWARNING}For an unlisted OS, upgrade ICU and test the PHP/ICU combination yourself, or upgrade to a supported OS release.${CEND}"
   kill -9 $$; exit 1;
 fi
 
 # Check OS Version
 if [ ${RHEL_ver} -lt 7 >/dev/null 2>&1 ] || [ ${Debian_ver} -lt 9 >/dev/null 2>&1 ] || [ ${Ubuntu_ver} -lt 16 >/dev/null 2>&1 ]; then
   echo "${CFAILURE}Does not support this OS, Please install CentOS 7+,Debian 9+,Ubuntu 16+ ${CEND}"
+  echo "${CWARNING}If you keep this older release, upgrade ICU and test your PHP/ICU combination manually; otherwise upgrade to a supported OS release.${CEND}"
   kill -9 $$; exit 1;
 fi
 

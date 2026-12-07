@@ -589,6 +589,8 @@ Install_PHP_With_Fallback() {
   local source_script="$2"
   local source_func="$3"
 
+  . "${oneinstack_dir}/include/php_icu.sh"
+  PHP_Prepare_ICU "${ver_code}" || return 1
   type PHP_APT_Eligible >/dev/null 2>&1 || [ ! -f "${oneinstack_dir}/include/php_apt.sh" ] || . "${oneinstack_dir}/include/php_apt.sh"
 
   if PHP_DNF_Eligible "${ver_code}"; then

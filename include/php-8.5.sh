@@ -10,8 +10,8 @@
 
 Install_PHP85() {
   if [ "${Family}" == 'rhel' ] && [ "${RHEL_ver:-0}" -lt 8 ]; then
-    echo "${CFAILURE}Error: PHP 8.5 cannot be installed on RHEL/CentOS ${RHEL_ver}. Minimum required version is 8.${CEND}"
-    kill -9 $$; exit 1;
+    echo "${CFAILURE}Error: PHP 8.5 is not adapted for RHEL/CentOS ${RHEL_ver}; RHEL/CentOS 8+ is required. Upgrade the OS release or choose another PHP version and verify its ICU compatibility.${CEND}"
+    return 1;
   fi
 
   pushd ${oneinstack_dir}/src > /dev/null
@@ -136,6 +136,7 @@ Install_PHP85() {
   [ -f configure ] && sed -i 's@libxml-2.0 >= 2.9.4@libxml-2.0 >= 2.9.0@g; s@zlib >= 1.2.11@zlib >= 1.2.7@g' configure
   make clean
   export PKG_CONFIG_PATH=${openssl_install_dir}/lib/pkgconfig:${curl_install_dir}/lib/pkgconfig:${freetype_install_dir}/lib/pkgconfig:/usr/local/lib/pkgconfig:$PKG_CONFIG_PATH
+  export PKG_CONFIG_PATH="${PHP_ICU_PREFIX}/lib/pkgconfig:${PHP_ICU_PREFIX}/lib64/pkgconfig:${PKG_CONFIG_PATH}"
   [ ! -d "${php_install_dir}" ] && mkdir -p ${php_install_dir}
   [ "${phpcache_option}" == '1' ] && phpcache_arg='--enable-opcache' || phpcache_arg='--disable-opcache'
   if [ "${apache_mode_option}" == '2' ]; then
@@ -171,7 +172,7 @@ Install_PHP85() {
   else
     rm -rf ${php_install_dir}
     echo "${CFAILURE}PHP install failed, Please Contact the author! ${CEND}"
-    kill -9 $$; exit 1;
+    return 1;
   fi
 
   [ -z "`grep ^'export PATH=' /etc/profile`" ] && echo "export PATH=${php_install_dir}/bin:\$PATH" >> /etc/profile
