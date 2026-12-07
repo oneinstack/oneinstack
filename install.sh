@@ -26,6 +26,8 @@ pushd ${oneinstack_dir} > /dev/null
 . ./options.conf
 . ./include/color.sh
 . ./include/check_os.sh
+. ./include/php_dnf.sh
+. ./include/php_icu.sh
 . ./include/check_dir.sh
 . ./include/download.sh
 . ./include/get_char.sh
@@ -366,6 +368,22 @@ while :; do
     ;;
   esac
 done
+
+if [[ ${php_option} =~ ^[1-9]$|^1[0-6]$ ]] && [ ! -e "${php_install_dir}/bin/phpize" ]; then
+  php_code=$(PHP_Option_To_Code "${php_option}")
+  if ! PHP_Pkg_Eligible "${php_code}"; then
+    PHP_Check_ICU_Compatibility "${php_code}"
+    php_icu_check_status=$?
+    [ "${php_icu_check_status}" -eq 1 ] && exit 1
+  fi
+fi
+if [ "${mphp_flag}" == 'y' ] && [ "${mphp_addons_flag}" != 'y' ] && [ ! -e "${php_install_dir}${mphp_ver}/bin/phpize" ]; then
+  if ! PHP_Pkg_Eligible "${mphp_ver}"; then
+    PHP_Check_ICU_Compatibility "${mphp_ver}"
+    php_icu_check_status=$?
+    [ "${php_icu_check_status}" -eq 1 ] && exit 1
+  fi
+fi
 
 if [ "${db_option}" == '15' ]; then
   [ "${dbinstallmethod}" != '1' ] && {
@@ -743,28 +761,60 @@ if [ ${ARG_NUM} == 0 ]; then
         [ -e "${php_install_dir}/bin/phpize" ] && { echo "${CWARNING}PHP already installed! ${CEND}"; unset php_option; break; }
         while :; do echo
           echo 'Please select a version of the PHP:'
-          echo -e "\t${CMSG} 1${CEND}. Install php-5.3"
-          echo -e "\t${CMSG} 2${CEND}. Install php-5.4"
-          echo -e "\t${CMSG} 3${CEND}. Install php-5.5"
-          echo -e "\t${CMSG} 4${CEND}. Install php-5.6"
-          echo -e "\t${CMSG} 5${CEND}. Install php-7.0"
-          echo -e "\t${CMSG} 6${CEND}. Install php-7.1"
-          echo -e "\t${CMSG} 7${CEND}. Install php-7.2"
-          echo -e "\t${CMSG} 8${CEND}. Install php-7.3"
-          echo -e "\t${CMSG} 9${CEND}. Install php-7.4"
-          echo -e "\t${CMSG}10${CEND}. Install php-8.0"
-          echo -e "\t${CMSG}11${CEND}. Install php-8.1"
-          echo -e "\t${CMSG}12${CEND}. Install php-8.2"
-          echo -e "\t${CMSG}13${CEND}. Install php-8.3"
-          echo -e "\t${CMSG}14${CEND}. Install php-8.4"
-          echo -e "\t${CMSG}15${CEND}. Install php-8.5"
-          echo -e "\t${CMSG}16${CEND}. Install php-8.6"
-          read -e -p "Please input a number:(Default 15 press Enter) " php_option
-          php_option=${php_option:-15}
+          php_icu_version=$(PHP_System_ICU_Version)
+          php_default_option=$(PHP_Default_Compatible_Option "${php_icu_version}" 2>/dev/null)
+          if [ -z "${php_icu_version}" ]; then
+            if PHP_OS_ICU_Fallback_Version >/dev/null 2>&1; then
+              echo "${CWARNING}System ICU is not detected; source-build PHP/ICU compatibility is unverified until dependencies are installed.${CEND}"
+            else
+              echo "${CWARNING}No tested ICU fallback is mapped for ${Platform} ${VERSION_ID:-${VERSION_MAIN_ID}}, and no installed ICU version was detected.${CEND}"
+            fi
+            PHP_ICU_Manual_Test_Advice
+          else
+            php_os_icu_mapped=1
+            PHP_ICU_OS_Compatibility_Notice "${php_icu_version}" || php_os_icu_mapped=0
+            if [ -z "${php_default_option}" ]; then
+              echo "${CWARNING}No listed PHP version is compatible with system ICU ${php_icu_version}.${CEND}"
+              PHP_ICU_Manual_Test_Advice
+              echo "PHP installation is skipped. Update ICU, verify another PHP/ICU pair, or upgrade the OS release and run the installer again."
+              php_flag=n
+              unset php_option
+              break
+            fi
+            if [ "${php_os_icu_mapped}" -eq 0 ]; then
+              PHP_ICU_Manual_Test_Advice
+            fi
+          fi
+          php_default_option=${php_default_option:-15}
+          php_version_labels=(5.3 5.4 5.5 5.6 7.0 7.1 7.2 7.3 7.4 8.0 8.1 8.2 8.3 8.4 8.5 8.6)
+          for php_menu_option in {1..16}; do
+            php_code=$(PHP_Option_To_Code "${php_menu_option}")
+            if PHP_Option_Is_Available "${php_code}" "${php_icu_version}"; then
+              if PHP_Pkg_Eligible "${php_code}"; then
+                [ "${Family}" == "rhel" ] && php_pkg_tag="DNF/Remi" || php_pkg_tag="APT/Sury"
+                printf '\t%s%2s%s. Install php-%s (%s)\n' "${CMSG}" "${php_menu_option}" "${CEND}" "${php_version_labels[$((php_menu_option - 1))]}" "${php_pkg_tag}"
+              else
+                php_icu_range=$(PHP_ICU_Range "${php_code}")
+                printf '\t%s%2s%s. Install php-%s (ICU %s)\n' "${CMSG}" "${php_menu_option}" "${CEND}" "${php_version_labels[$((php_menu_option - 1))]}" "${php_icu_range}"
+              fi
+            fi
+          done
+          if [ -n "${php_icu_version}" ]; then
+            echo "Source-compiled PHP choices are filtered to tested ICU ranges containing system ICU ${php_icu_version}."
+          else
+            echo "System ICU is not detected; source-build compatibility will be checked again before compilation."
+          fi
+          read -e -p "Please input a number:(Default ${php_default_option} press Enter) " php_option
+          php_option=${php_option:-${php_default_option}}
           if [[ ! ${php_option} =~ ^[1-9]$|^1[0-6]$ ]]; then
             echo "${CWARNING}input error! Please only input number 1~16${CEND}"
           else
-            break
+            php_code=$(PHP_Option_To_Code "${php_option}")
+            if ! PHP_Option_Is_Available "${php_code}" "${php_icu_version}"; then
+              echo "${CWARNING}PHP ${php_version_labels[$((php_option - 1))]} source build is incompatible with system ICU ${php_icu_version}; choose a listed version.${CEND}"
+            else
+              break
+            fi
           fi
         done
       fi
@@ -1244,57 +1294,77 @@ if [ "${apache_flag}" == 'y' ]; then
 fi
 
 # PHP
-. include/php_dnf.sh
+php_install_status=0
 case "${php_option}" in
   1)
     Install_PHP_With_Fallback 53 include/php-5.3.sh Install_PHP53 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   2)
     Install_PHP_With_Fallback 54 include/php-5.4.sh Install_PHP54 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   3)
     Install_PHP_With_Fallback 55 include/php-5.5.sh Install_PHP55 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   4)
     Install_PHP_With_Fallback 56 include/php-5.6.sh Install_PHP56 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   5)
     Install_PHP_With_Fallback 70 include/php-7.0.sh Install_PHP70 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   6)
     Install_PHP_With_Fallback 71 include/php-7.1.sh Install_PHP71 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   7)
     Install_PHP_With_Fallback 72 include/php-7.2.sh Install_PHP72 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   8)
     Install_PHP_With_Fallback 73 include/php-7.3.sh Install_PHP73 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   9)
     Install_PHP_With_Fallback 74 include/php-7.4.sh Install_PHP74 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   10)
     Install_PHP_With_Fallback 80 include/php-8.0.sh Install_PHP80 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   11)
     Install_PHP_With_Fallback 81 include/php-8.1.sh Install_PHP81 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   12)
     Install_PHP_With_Fallback 82 include/php-8.2.sh Install_PHP82 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   13)
     Install_PHP_With_Fallback 83 include/php-8.3.sh Install_PHP83 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   14)
     Install_PHP_With_Fallback 84 include/php-8.4.sh Install_PHP84 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   15)
     Install_PHP_With_Fallback 85 include/php-8.5.sh Install_PHP85 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
   16)
     Install_PHP_With_Fallback 86 include/php-8.6.sh Install_PHP86 2>&1 | tee -a ${oneinstack_dir}/install.log
+    php_install_status=${PIPESTATUS[0]}
     ;;
 esac
+if [ "${php_install_status}" -ne 0 ]; then
+  echo "${CFAILURE}PHP installation failed with exit code ${php_install_status}; aborting remaining installation steps.${CEND}"
+  exit "${php_install_status}"
+fi
 
 PHP_addons() {
   # PHP opcode cache

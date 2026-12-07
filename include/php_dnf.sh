@@ -615,6 +615,10 @@ Install_PHP_With_Fallback() {
     fi
   fi
 
+  type PHP_Prepare_ICU >/dev/null 2>&1 || [ ! -f "${oneinstack_dir}/include/php_icu.sh" ] || . "${oneinstack_dir}/include/php_icu.sh"
+  if type PHP_Prepare_ICU >/dev/null 2>&1; then
+    PHP_Prepare_ICU "${ver_code}" || return 1
+  fi
   . "${source_script}"
   "${source_func}"
 }
