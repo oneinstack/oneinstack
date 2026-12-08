@@ -38,6 +38,15 @@ if [[ "${Platform}" =~ ^centos$|^rhel$|^almalinux$|^rocky$|^fedora$|^amzn$|^ol$|
                /etc/yum.repos.d/CentOS-*.repo
         yum clean all > /dev/null 2>&1
       fi
+    elif [ "${VERSION_MAIN_ID}" == '8' ]; then
+      # CentOS Linux 8 reached EOL (2021-12-31): its mirrorlist is offline.
+      # Use the final 8.5.2111 archive and keep both mirrors as fallbacks.
+      if grep -qE '^mirrorlist=https?://mirrorlist.centos.org|^baseurl=https?://mirror.centos.org' /etc/yum.repos.d/CentOS-*.repo 2>/dev/null; then
+        sed -i -e 's@^mirrorlist=@#mirrorlist=@g' \
+               -e 's@^#\?baseurl=https\?://mirror.centos.org/\$contentdir/\$releasever/\(.*\)@baseurl=https://mirrors.aliyun.com/centos-vault/8.5.2111/\1\n        https://vault.centos.org/8.5.2111/\1@g' \
+               /etc/yum.repos.d/CentOS-*.repo
+        yum clean all > /dev/null 2>&1
+      fi
     fi
   elif [[ "${Platform}" =~ ^fedora$ ]]; then
     Fedora_ver=${VERSION_MAIN_ID}
