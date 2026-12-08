@@ -57,7 +57,8 @@ Install_pecl_imagick() {
     make -j ${THREAD} && make install
     popd > /dev/null
     if [ -f "${phpExtensionDir}/imagick.so" ]; then
-      echo 'extension=imagick.so' > ${php_install_dir}/etc/php.d/03-imagick.ini
+      rm -f "${php_install_dir}/etc/php.d/03-imagick.ini"
+      echo 'extension=imagick.so' > "${php_install_dir}/etc/php.d/35-imagick.ini"
       echo "${CSUCCESS}PHP imagick module installed successfully! ${CEND}"
       rm -rf imagick-${imagick_ver} imagick-${imagick_oldver} imagick-${imagick_php85_ver}
     else
@@ -68,8 +69,8 @@ Install_pecl_imagick() {
 }
 
 Uninstall_pecl_imagick() {
-  if [ -e "${php_install_dir}/etc/php.d/03-imagick.ini" ]; then
-    rm -f ${php_install_dir}/etc/php.d/03-imagick.ini
+  if [ -e "${php_install_dir}/etc/php.d/03-imagick.ini" ] || [ -e "${php_install_dir}/etc/php.d/35-imagick.ini" ]; then
+    rm -f "${php_install_dir}/etc/php.d/03-imagick.ini" "${php_install_dir}/etc/php.d/35-imagick.ini"
     echo; echo "${CMSG}PHP imagick module uninstall completed${CEND}"
   else
     echo; echo "${CWARNING}PHP imagick module does not exist! ${CEND}"

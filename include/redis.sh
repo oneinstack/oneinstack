@@ -97,7 +97,8 @@ Install_pecl_redis() {
     make -j ${THREAD} && make install
     popd > /dev/null
     if [ -f "${phpExtensionDir}/redis.so" ]; then
-      echo 'extension=redis.so' > ${php_install_dir}/etc/php.d/05-redis.ini
+      rm -f "${php_install_dir}/etc/php.d/05-redis.ini"
+      echo 'extension=redis.so' > "${php_install_dir}/etc/php.d/35-redis.ini"
       echo "${CSUCCESS}PHP Redis module installed successfully! ${CEND}"
       rm -rf redis-${pecl_redis_ver} redis-4.3.0 redis-5.3.7
     else
@@ -108,8 +109,8 @@ Install_pecl_redis() {
 }
 
 Uninstall_pecl_redis() {
-  if [ -e "${php_install_dir}/etc/php.d/05-redis.ini" ]; then
-    rm -f ${php_install_dir}/etc/php.d/05-redis.ini
+  if [ -e "${php_install_dir}/etc/php.d/05-redis.ini" ] || [ -e "${php_install_dir}/etc/php.d/35-redis.ini" ]; then
+    rm -f "${php_install_dir}/etc/php.d/05-redis.ini" "${php_install_dir}/etc/php.d/35-redis.ini"
     echo; echo "${CMSG}PHP redis module uninstall completed${CEND}"
   else
     echo; echo "${CWARNING}PHP redis module does not exist! ${CEND}"
