@@ -39,11 +39,12 @@ if [[ "${Platform}" =~ ^centos$|^rhel$|^almalinux$|^rocky$|^fedora$|^amzn$|^ol$|
         yum clean all > /dev/null 2>&1
       fi
     elif [ "${VERSION_MAIN_ID}" == '8' ]; then
-      # CentOS Linux 8 reached EOL (2021-12-31): its mirrorlist is offline.
-      # Use the final 8.5.2111 archive and keep both mirrors as fallbacks.
+      # CentOS Linux 8 (EOL 2021-12-31) and CentOS Stream 8 (EOL 2024-05-31):
+      # mirrorlist.centos.org is offline. Switch to 8.5.2111 / 8-stream vault with multi-mirror fallback.
       if grep -qE '^mirrorlist=https?://mirrorlist.centos.org|^baseurl=https?://mirror.centos.org' /etc/yum.repos.d/CentOS-*.repo 2>/dev/null; then
         sed -i -e 's@^mirrorlist=@#mirrorlist=@g' \
                -e 's@^#\?baseurl=https\?://mirror.centos.org/\$contentdir/\$releasever/\(.*\)@baseurl=https://mirrors.aliyun.com/centos-vault/8.5.2111/\1\n        https://vault.centos.org/8.5.2111/\1@g' \
+               -e 's@^#\?baseurl=https\?://mirror.centos.org/\$contentdir/\$stream/\(.*\)@baseurl=https://mirrors.aliyun.com/centos-vault/8-stream/\1\n        https://vault.centos.org/8-stream/\1@g' \
                /etc/yum.repos.d/CentOS-*.repo
         yum clean all > /dev/null 2>&1
       fi
