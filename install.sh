@@ -1507,6 +1507,11 @@ PHP_addons() {
   if [ "${pecl_swoole}" == '1' ]; then
     . include/pecl_swoole.sh
     Install_pecl_swoole 2>&1 | tee -a ${oneinstack_dir}/install.log
+    swoole_install_status=${PIPESTATUS[0]}
+    if [ "${swoole_install_status}" -ne 0 ]; then
+      echo "${CFAILURE}PHP Swoole installation failed with exit code ${swoole_install_status}; aborting remaining installation steps.${CEND}"
+      exit "${swoole_install_status}"
+    fi
   fi
 
   # xdebug
@@ -1525,6 +1530,11 @@ PHP_addons() {
   if [ "${pecl_grpc}" == '1' ]; then
     . include/pecl_grpc.sh
     Install_pecl_grpc 2>&1 | tee -a ${oneinstack_dir}/install.log
+    grpc_install_status=${PIPESTATUS[0]}
+    if [ "${grpc_install_status}" -ne 0 ]; then
+      echo "${CFAILURE}PHP gRPC installation failed with exit code ${grpc_install_status}; aborting remaining installation steps.${CEND}"
+      exit "${grpc_install_status}"
+    fi
   fi
 
   # pecl_pgsql
