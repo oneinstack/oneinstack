@@ -52,6 +52,11 @@ Install_pecl_memcache() {
       #git clone https://github.com/websupport-sk/pecl-memcache.git
       tar xzf memcache-${pecl_memcache_ver}.tgz
       pushd memcache-${pecl_memcache_ver} > /dev/null
+      # PHP 8.5 removed the compatibility headers under ext/standard.
+      sed -i \
+        -e 's@ext/standard/php_smart_string_public.h@Zend/zend_smart_string.h@g' \
+        -e 's@ext/standard/php_smart_string.h@Zend/zend_smart_string.h@g' \
+        src/*.c src/*.h
     fi
     ${php_install_dir}/bin/phpize
     ./configure --with-php-config=${php_install_dir}/bin/php-config
