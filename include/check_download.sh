@@ -776,11 +776,11 @@ checkDownload() {
     if [[ "${php_option}" =~ ^[1-4]$ ]] || [[ "${mphp_ver}" =~ ^5[3-6]$ ]]; then
       echo "Download pecl_redis for php 5.x..."
       src_url=https://pecl.php.net/get/redis-4.3.0.tgz && Download_src
-    elif [[ "${php_option}" =~ ^[5-6]$ ]] || [[ "${mphp_ver}" =~ ^7[0-1]$ ]]; then
-      echo "Download pecl_redis for php 7.0~7.1..."
+    elif [[ "${php_option}" =~ ^[5-8]$ ]] || [[ "${mphp_ver}" =~ ^7[0-3]$ ]]; then
+      echo "Download pecl_redis for php 7.0~7.3..."
       src_url=https://pecl.php.net/get/redis-5.3.7.tgz && Download_src
     else
-      echo "Download pecl_redis for php 7.2+..."
+      echo "Download pecl_redis for php 7.4+..."
       src_url=https://pecl.php.net/get/redis-${pecl_redis_ver}.tgz && Download_src
     fi
   fi
