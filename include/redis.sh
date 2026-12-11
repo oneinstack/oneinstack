@@ -73,7 +73,7 @@ Install_pecl_redis() {
     if [ "$(${php_install_dir}/bin/php-config --version | awk -F. '{print $1}')" == '5' ]; then
       tar xzf redis-4.3.0.tgz
       pushd redis-4.3.0 > /dev/null
-    elif [[ "$(${php_install_dir}/bin/php-config --version | awk -F. '{print $1$2}')" =~ ^7[0-1]$ ]]; then
+    elif [[ "$(${php_install_dir}/bin/php-config --version | awk -F. '{print $1$2}')" =~ ^7[0-3]$ ]]; then
       tar xzf redis-5.3.7.tgz
       pushd redis-5.3.7 > /dev/null
     else
