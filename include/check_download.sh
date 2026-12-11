@@ -399,10 +399,6 @@ checkDownload() {
 	    ;;
         esac
 
-        if [[ "${db_option}" =~ ^[6-7]$|^17$ ]] && [ "${dbinstallmethod}" == '1' ] && [ "${mysql_glibc}" != '2.28' ]; then
-          echo "${CFAILURE}MariaDB ${mariadb_ver} binary package requires glibc 2.28+ (current: ${glibc_ver:-unknown}). Please choose MariaDB-10.11 or install from source (--dbinstallmethod 2). ${CEND}"
-          kill -9 $$; exit 1;
-        fi
         if [ "${dbinstallmethod}" == '1' ]; then
           FILE_NAME=mariadb-${mariadb_ver}-linux-systemd-x86_64.tar.gz
 	  FILE_TYPE=bintar-linux-systemd-x86_64
@@ -599,10 +595,6 @@ checkDownload() {
       14)
         # MongoDB
         echo "Download MongoDB binary package..."
-        if [ -z "${mongodb_pkg}" ]; then
-          echo "${CFAILURE}MongoDB ${mongodb_ver} does not provide a binary package for this OS (supported: RHEL/Rocky/Alma 8+, Debian 12+, Ubuntu 20.04+) ${CEND}"
-          kill -9 $$; exit 1;
-        fi
         FILE_NAME=${mongodb_pkg}.tgz
         if [ "${OUTIP_STATE}"x == "China"x ]; then
           DOWN_ADDR_MongoDB=${mirror_link}/oneinstack/src
@@ -925,3 +917,4 @@ checkDownload() {
 
   popd > /dev/null
 }
+
