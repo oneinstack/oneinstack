@@ -1099,8 +1099,10 @@ if [ ! -e ~/.oneinstack ]; then
   downloadDepsSrc=1
   [ "${PM}" == 'apt-get' ] && apt-get -y update > /dev/null
   [ "${PM}" == 'yum' ] && yum clean all > /dev/null
-  ${PM} -y install wget gcc openssl tar bzip2 xz > /dev/null || {
-    for Package in wget gcc openssl tar bzip2 xz; do
+  xz_package=xz
+  [ "${PM}" == 'apt-get' ] && xz_package=xz-utils
+  ${PM} -y install wget gcc openssl tar bzip2 ${xz_package} > /dev/null || {
+    for Package in wget gcc openssl tar bzip2 ${xz_package}; do
       ${PM} -y install ${Package} > /dev/null
     done
   }
