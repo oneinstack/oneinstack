@@ -78,14 +78,93 @@ Show_Help() {
   --memcached                 Install Memcached
   --clickhouse                Install ClickHouse
   --phpmyadmin                Install phpMyAdmin
+  --skip-unsupported          Skip selected components unsupported on this OS and continue
   --ssh_port [No.]            SSH port
   --firewall                  Enable firewall
   --md5sum                    Check md5sum
   --reboot                    Restart the server after installation
   "
 }
+skipped_components=""
+php_compatibility_skipped=n
+
+Record_Skipped_Component() {
+  skipped_components="${skipped_components:+${skipped_components}; }$1"
+}
+
+Skip_Unsupported_Component() {
+  local component="$1"
+  local reason="$2"
+  local answer=""
+
+  echo "${CWARNING}${component} cannot be installed with the selected OS/options: ${reason}${CEND}"
+  if [ "${skip_unsupported_flag:-n}" == 'y' ]; then
+    answer=y
+  elif [ -t 0 ]; then
+    read -r -p "Skip ${component}, install it manually later, and continue with the remaining components? [y/N]: " answer
+  else
+    echo "${CWARNING}Non-interactive run: add --skip-unsupported to skip this component and continue.${CEND}"
+    return 1
+  fi
+
+  [[ "${answer}" =~ ^[Yy]$ ]] || {
+    echo "${CWARNING}Installation stopped because ${component} was not skipped.${CEND}"
+    return 1
+  }
+
+  Record_Skipped_Component "${component}"
+  echo "${CMSG}${component} skipped; the remaining selected components will continue installing.${CEND}"
+  return 0
+}
+
+Skip_PHP_Component() {
+  local kind="$1"
+  local php_code="$2"
+  local reason="$3"
+  local php_version="${php_code:0:1}.${php_code:1:1}"
+  local component="PHP ${php_version}"
+
+  [ "${kind}" == 'mphp' ] && component="${component} (MPHP)"
+  Skip_Unsupported_Component "${component}" "${reason}" || return 1
+
+  if [ "${kind}" == 'mphp' ]; then
+    mphp_ver=""
+    mphp_flag=n
+    if [ "${mphp_addons_flag}" == 'y' ]; then
+      Record_Skipped_Component "MPHP add-ons"
+      mphp_addons_flag=n
+    fi
+  else
+    php_option=""
+    php_flag=n
+  fi
+  php_compatibility_skipped=y
+  return 0
+}
+
+Normalize_Skipped_PHP_Dependencies() {
+  [ "${php_compatibility_skipped}" == 'y' ] || return 0
+
+  if [ -z "${php_option}" ] && [ ! -e "${php_install_dir}/bin/phpize" ] && [ "${phpmyadmin_flag}" == 'y' ]; then
+    Record_Skipped_Component "phpMyAdmin"
+    phpmyadmin_flag=n
+  fi
+  if [ -z "${php_option}" ] && [ -z "${mphp_ver}" ] && [ ! -e "${php_install_dir}/bin/phpize" ]; then
+    if [ -n "${phpcache_option}" ] || [ -n "${php_extensions}" ] || [ -n "${phpext_option}" ]; then
+      Record_Skipped_Component "selected PHP add-ons"
+      phpcache_option=""
+      php_extensions=""
+      phpext_option=""
+      pecl_zendguardloader=0 pecl_ioncube=0 pecl_sourceguardian=0 pecl_imagick=0 pecl_gmagick=0
+      pecl_fileinfo=0 pecl_imap=0 pecl_ldap=0 pecl_calendar=0 pecl_phalcon=0 pecl_yaf=0
+      pecl_redis=0 pecl_memcached=0 pecl_memcache=0 pecl_mongodb=0 pecl_swoole=0
+      pecl_xdebug=0 pecl_xlswriter=0 pecl_grpc=0 pecl_igbinary=0 pecl_msgpack=0 pecl_zstd=0
+    fi
+  fi
+}
+
 ARG_NUM=$#
-TEMP=`getopt -o hvV --long help,version,nginx_option:,apache,apache_mode_option:,apache_mpm_option:,php_option:,php_install_method:,mphp_ver:,mphp_addons,phpcache_option:,php_extensions:,nodejs,nodejs_option:,tomcat_option:,jdk_option:,db_option:,dbrootpwd:,dbclickhousepwd:,dbinstallmethod:,pureftpd,redis,valkey,memcached,clickhouse,phpmyadmin,ssh_port:,firewall,md5sum,reboot -- "$@" 2>/dev/null`
+TEMP=`getopt -o hvV --long help,version,nginx_option:,apache,apache_mode_option:,apache_mpm_option:,php_option:,php_install_method:,mphp_ver:,mphp_addons,phpcache_option:,php_extensions:,nodejs,nodejs_option:,tomcat_option:,jdk_option:,db_option:,dbrootpwd:,dbclickhousepwd:,dbinstallmethod:,pureftpd,redis,valkey,memcached,clickhouse,phpmyadmin,skip-unsupported,ssh_port:,firewall,md5sum,reboot -- "$@" 2>/dev/null`
 [ $? != 0 ] && echo "${CWARNING}ERROR: unknown argument! ${CEND}" && Show_Help && exit 1
 eval set -- "${TEMP}"
 while :; do
@@ -345,6 +424,10 @@ while :; do
       unset phpmyadmin_flag
     }
     ;;
+  --skip-unsupported)
+    skip_unsupported_flag=y
+    shift 1
+    ;;
   --ssh_port)
     ssh_port=$2
     shift 2
@@ -368,33 +451,6 @@ while :; do
     ;;
   esac
 done
-
-if [[ ${php_option} =~ ^[1-9]$|^1[0-6]$ ]] && [ ! -e "${php_install_dir}/bin/phpize" ]; then
-  php_code=$(PHP_Option_To_Code "${php_option}")
-  if ! PHP_Pkg_Eligible "${php_code}"; then
-    PHP_Check_ICU_Compatibility "${php_code}"
-    php_icu_check_status=$?
-    [ "${php_icu_check_status}" -eq 1 ] && exit 1
-  fi
-fi
-if [ "${mphp_flag}" == 'y' ] && [ "${mphp_addons_flag}" != 'y' ] && [ ! -e "${php_install_dir}${mphp_ver}/bin/phpize" ]; then
-  if ! PHP_Pkg_Eligible "${mphp_ver}"; then
-    PHP_Check_ICU_Compatibility "${mphp_ver}"
-    php_icu_check_status=$?
-    [ "${php_icu_check_status}" -eq 1 ] && exit 1
-  fi
-fi
-
-if [ "${db_option}" == '15' ]; then
-  [ "${dbinstallmethod}" != '1' ] && {
-    echo "${CWARNING}MySQL 9.7 supports binary installation only; use --dbinstallmethod 1.${CEND}"
-    exit 1
-  }
-  MySQL97_OS_Supported || {
-    echo "${CWARNING}MySQL 9.7 requires x86_64 or aarch64 with RHEL 8+, Debian 12+, or Ubuntu 22+.${CEND}"
-    exit 1
-  }
-fi
 
 # Check md5sum
 if [ ${ARG_NUM} == 0 ] && [ ! -e ~/.oneinstack ]; then
@@ -776,9 +832,10 @@ if [ ${ARG_NUM} == 0 ]; then
             if [ -z "${php_default_option}" ]; then
               echo "${CWARNING}No listed PHP version is compatible with system ICU ${php_icu_version}.${CEND}"
               PHP_ICU_Manual_Test_Advice
-              echo "PHP installation is skipped. Update ICU, verify another PHP/ICU pair, or upgrade the OS release and run the installer again."
+              Skip_Unsupported_Component "PHP" "no listed PHP version is compatible with system ICU ${php_icu_version}" || exit 1
               php_flag=n
               unset php_option
+              php_compatibility_skipped=y
               break
             fi
             if [ "${php_os_icu_mapped}" -eq 0 ]; then
@@ -1088,6 +1145,91 @@ if [ ${ARG_NUM} == 0 ]; then
   done
 fi
 
+# Normalize architecture-specific database install methods before compatibility checks.
+[ "${armplatform}" == 'y' ] && [ "${db_option}" != '15' ] && dbinstallmethod=2
+
+# Resolve known per-component incompatibilities before package download or installation.
+if [ "${Family}" == 'rhel' ] && [ "${RHEL_ver:-0}" -lt 8 ]; then
+  case "${php_option}" in
+    15) Skip_PHP_Component primary 85 "PHP 8.5 requires RHEL/CentOS 8+" || exit 1 ;;
+    16) Skip_PHP_Component primary 86 "PHP 8.6 requires RHEL/CentOS 8+" || exit 1 ;;
+  esac
+  case "${mphp_ver}" in
+    85) Skip_PHP_Component mphp 85 "PHP 8.5 requires RHEL/CentOS 8+" || exit 1 ;;
+    86) Skip_PHP_Component mphp 86 "PHP 8.6 requires RHEL/CentOS 8+" || exit 1 ;;
+  esac
+fi
+
+if [[ ${php_option} =~ ^[1-9]$|^1[0-6]$ ]] && [ ! -e "${php_install_dir}/bin/phpize" ]; then
+  php_code=$(PHP_Option_To_Code "${php_option}")
+  if ! PHP_Pkg_Eligible "${php_code}"; then
+    PHP_Check_ICU_Compatibility "${php_code}"
+    php_icu_check_status=$?
+    if [ "${php_icu_check_status}" -eq 1 ]; then
+      Skip_PHP_Component primary "${php_code}" "the system ICU version is outside the tested range for a source build" || exit 1
+    fi
+  fi
+fi
+if [ "${mphp_flag}" == 'y' ] && [ "${mphp_addons_flag}" != 'y' ] && [ ! -e "${php_install_dir}${mphp_ver}/bin/phpize" ]; then
+  if ! PHP_Pkg_Eligible "${mphp_ver}"; then
+    PHP_Check_ICU_Compatibility "${mphp_ver}"
+    php_icu_check_status=$?
+    if [ "${php_icu_check_status}" -eq 1 ]; then
+      Skip_PHP_Component mphp "${mphp_ver}" "the system ICU version is outside the tested range for a source build" || exit 1
+    fi
+  fi
+fi
+
+Normalize_Skipped_PHP_Dependencies
+
+# Swoole 6.3.0 only supports PHP through 8.5.99. PHP 8.6 removed internal
+# Zend APIs used by this release, so let users explicitly skip the extension
+# before the installer starts downloading or building it.
+swoole_php86_selected=n
+if [ "${pecl_swoole:-0}" == '1' ]; then
+  if [ "${php_option:-}" == '16' ] || [ "${mphp_ver:-}" == '86' ]; then
+    swoole_php86_selected=y
+  elif [ -z "${php_option:-}" ] && [ "${mphp_addons_flag:-n}" != 'y' ] && [ -x "${php_install_dir}/bin/php-config" ]; then
+    configured_php_version=$(${php_install_dir}/bin/php-config --version 2>/dev/null || true)
+    [ "${configured_php_version%.*}" == '8.6' ] && swoole_php86_selected=y
+  fi
+fi
+if [ "${swoole_php86_selected}" == 'y' ]; then
+  Skip_Unsupported_Component "Swoole PHP extension" "Swoole 6.3.0 supports PHP 8.2 through 8.5.99; PHP 8.6 is unsupported" || exit 1
+  pecl_swoole=0
+fi
+
+if [ "${db_option}" == '15' ]; then
+  mysql97_skip_reason=""
+  if [ "${dbinstallmethod}" != '1' ]; then
+    mysql97_skip_reason="MySQL 9.7 supports binary installation only"
+  elif ! MySQL97_OS_Supported; then
+    mysql97_skip_reason="MySQL 9.7 requires x86_64 or aarch64 with RHEL 8+, Debian 12+, or Ubuntu 22+"
+  fi
+  if [ -n "${mysql97_skip_reason}" ]; then
+    Skip_Unsupported_Component "MySQL 9.7" "${mysql97_skip_reason}" || exit 1
+    db_option=""
+    dbinstallmethod=""
+  fi
+fi
+
+if [[ "${db_option}" =~ ^[6-7]$|^17$ ]] && [ "${dbinstallmethod}" == '1' ] && [ "${mysql_glibc}" != '2.28' ]; then
+  case "${db_option}" in
+    6) unsupported_db_name="MariaDB ${mariadb118_ver}" ;;
+    7) unsupported_db_name="MariaDB ${mariadb114_ver}" ;;
+    17) unsupported_db_name="MariaDB ${mariadb123_ver}" ;;
+  esac
+  Skip_Unsupported_Component "${unsupported_db_name}" "the binary package requires glibc 2.28+ (current: ${glibc_ver:-unknown}); choose MariaDB 10.11 or the source install method" || exit 1
+  db_option=""
+  dbinstallmethod=""
+fi
+
+if [ "${db_option}" == '14' ] && [ -z "${mongodb_pkg}" ]; then
+  Skip_Unsupported_Component "MongoDB ${mongodb_ver}" "no binary package is available for this OS (supported: RHEL/Rocky/Alma 8+, Debian 12+, Ubuntu 20.04+)" || exit 1
+  db_option=""
+  dbinstallmethod=""
+fi
+
 if [[ ${nginx_option} =~ ^[1-4]$ ]] || [ "${apache_flag}" == 'y' ] || [ "${caddy_flag}" == 'y' ] || [[ ${tomcat_option} =~ ^[1-5]$ ]] || [ "${phpmyadmin_flag}" == 'y' ]; then
   [ ! -d ${wwwroot_dir}/default ] && mkdir -p ${wwwroot_dir}/default
   [ ! -d ${wwwlogs_dir} ] && mkdir -p ${wwwlogs_dir}
@@ -1152,6 +1294,37 @@ fi
 if [[ "${Family}" =~ ^debian$|^ubuntu$ ]]; then
   . ./include/check_sw.sh
   fixDebianCompatLibs 2>&1 | tee -a ${oneinstack_dir}/install.log
+fi
+
+# Final source-build compatibility checks run after OS dependencies are installed.
+if [[ ${php_option} =~ ^[1-9]$|^1[0-6]$ ]] && [ ! -e "${php_install_dir}/bin/phpize" ]; then
+  php_code=$(PHP_Option_To_Code "${php_option}")
+  if ! PHP_Pkg_Eligible "${php_code}"; then
+    PHP_Check_ICU_Compatibility "${php_code}"
+    php_icu_check_status=$?
+    if [ "${php_icu_check_status}" -ne 0 ]; then
+      Skip_PHP_Component primary "${php_code}" "the system ICU version is unavailable or outside the tested range for a source build" || exit 1
+    fi
+  fi
+fi
+if [ "${mphp_flag}" == 'y' ] && [ "${mphp_addons_flag}" != 'y' ] && [ ! -e "${php_install_dir}${mphp_ver}/bin/phpize" ]; then
+  if ! PHP_Pkg_Eligible "${mphp_ver}"; then
+    PHP_Check_ICU_Compatibility "${mphp_ver}"
+    php_icu_check_status=$?
+    if [ "${php_icu_check_status}" -ne 0 ]; then
+      Skip_PHP_Component mphp "${mphp_ver}" "the system ICU version is unavailable or outside the tested range for a source build" || exit 1
+    fi
+  fi
+fi
+Normalize_Skipped_PHP_Dependencies
+
+# CentOS 8's grpc build requires GCC 10 when the system compiler is older.
+if [ "${pecl_grpc}" == '1' ] && [ "${Platform}" == 'centos' ] && [ "${RHEL_ver}" == '8' ]; then
+  grpc_gcc_major=$(g++ -dumpversion 2>/dev/null | awk -F. '{print $1}')
+  if [[ "${grpc_gcc_major}" =~ ^[0-9]+$ ]] && [ "${grpc_gcc_major}" -lt 10 ] && [ ! -f /opt/rh/gcc-toolset-10/enable ]; then
+    Skip_Unsupported_Component "PHP gRPC extension" "GCC 10 or newer is required on CentOS 8 and gcc-toolset-10 is not installed" || exit 1
+    pecl_grpc=0
+  fi
 fi
 
 # start Time
@@ -1668,7 +1841,12 @@ fi
 endTime=`date +%s`
 ((installTime=($endTime-$startTime)/60))
 send_install_stat "done" "${installTime}"
-echo "####################Congratulations########################"
+if [ -n "${skipped_components}" ]; then
+  echo "####################Installation completed########################"
+  echo "The following components were skipped for manual installation: ${skipped_components}"
+else
+  echo "####################Congratulations########################"
+fi
 echo "Total OneinStack Install Time: ${CQUESTION}${installTime}${CEND} minutes"
 [[ "${nginx_option}" =~ ^[1-3]$ ]] && echo -e "\n$(printf "%-32s" "Nginx install dir":)${CMSG}${web_install_dir}${CEND}"
 [ "${apache_flag}" == 'y' ] && echo -e "\n$(printf "%-32s" "Apache install dir":)${CMSG}${apache_install_dir}${CEND}"
