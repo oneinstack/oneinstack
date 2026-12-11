@@ -118,8 +118,10 @@ installDepsRHEL() {
       epel_switch=1
     fi
     if [ ${epel_switch} -eq 1 ]; then
+      # EPEL 7-11 uses download.fedoraproject.org; newer epel-release uses download.example.
+      # Activate either commented baseurl before disabling the metalink.
       sed -e 's|^metalink=|#metalink=|g' \
-          -e 's|^#baseurl=https://download.example/pub/epel/|baseurl=https://mirrors.aliyun.com/epel/|g' \
+          -e 's|^#baseurl=https\\?://[^/]*/pub/epel/|baseurl=https://mirrors.aliyun.com/epel/|g' \
           -i /etc/yum.repos.d/epel*.repo 2>/dev/null
     fi
   fi
