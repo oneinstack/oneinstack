@@ -772,7 +772,24 @@ if [ ${ARG_NUM} == 0 ]; then
               fi
             done
             # choose install methods
-            if [ "${db_option}" == '15' ]; then
+            # Swoole 6.3.0 only supports PHP through 8.5.99. PHP 8.6 removed internal
+# Zend APIs used by this release, so let users explicitly skip the extension
+# before the installer starts downloading or building it.
+swoole_php86_selected=n
+if [ "${pecl_swoole:-0}" == '1' ]; then
+  if [ "${php_option:-}" == '16' ] || { [ "${mphp_ver:-}" == '86' ] && [ "${mphp_addons_flag:-n}" == 'y' ]; }; then
+    swoole_php86_selected=y
+  elif [ -x "${php_install_dir}/bin/php-config" ]; then
+    configured_php_version=$(${php_install_dir}/bin/php-config --version 2>/dev/null || true)
+    [ "${configured_php_version%.*}" == '8.6' ] && swoole_php86_selected=y
+  fi
+fi
+if [ "${swoole_php86_selected}" == 'y' ]; then
+  Skip_Unsupported_Component "Swoole PHP extension" "Swoole 6.3.0 supports PHP 8.2 through 8.5.99; PHP 8.6 is unsupported" || exit 1
+  pecl_swoole=0
+fi
+
+if [ "${db_option}" == '15' ]; then
               dbinstallmethod=1
               echo "MySQL 9.7 will be installed from the official binary package."
             elif [[ "${db_option}" =~ ^13$|^1[8-9]$|^2[0-2]$ ]]; then
