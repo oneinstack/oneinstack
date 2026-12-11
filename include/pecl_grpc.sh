@@ -9,26 +9,49 @@
 
 Install_pecl_grpc() {
   if [ -e "${php_install_dir}/bin/phpize" ]; then
+    local grpc_use_gcc_toolset10=0
+    if [ "${Platform}" == 'centos' ] && [ "${RHEL_ver}" == '8' ]; then
+      local grpc_gcc_major=$(g++ -dumpversion 2>/dev/null | awk -F. '{print $1}')
+      if [ -n "${grpc_gcc_major}" ] && [ "${grpc_gcc_major}" -lt 10 ]; then
+        if [ -f /opt/rh/gcc-toolset-10/enable ]; then
+          grpc_use_gcc_toolset10=1
+        else
+          echo "${CFAILURE}PHP grpc module requires GCC 10 or newer on CentOS 8; gcc-toolset-10 is not installed.${CEND}"
+          return 1
+        fi
+      fi
+    fi
     pushd ${oneinstack_dir}/src > /dev/null
     phpExtensionDir=$(${php_install_dir}/bin/php-config --extension-dir)
     src_url=https://pecl.php.net/get/grpc-${grpc_ver}.tgz && Download_src
     tar xzf grpc-${grpc_ver}.tgz
     pushd grpc-${grpc_ver} > /dev/null
     ${php_install_dir}/bin/phpize
-    ./configure --with-php-config=${php_install_dir}/bin/php-config
     # gRPC C++ sources need ~1.5GB RAM per cc1plus job; cap parallelism by memory to avoid OOM kills
     local grpc_mem=$(awk '/MemTotal:/{t=$2} /SwapTotal:/{s=$2} END{printf "%d", (t+s)/1024}' /proc/meminfo 2>/dev/null)
     local grpc_jobs=$(( ${grpc_mem:-1536} / 1536 ))
     [ ${grpc_jobs} -lt 1 ] && grpc_jobs=1
     [ ${grpc_jobs} -gt ${THREAD} ] && grpc_jobs=${THREAD}
-    make -j ${grpc_jobs} && make install
+    (
+      if [ "${grpc_use_gcc_toolset10}" == '1' ]; then
+        . /opt/rh/gcc-toolset-10/enable
+        export LDFLAGS="${LDFLAGS:+${LDFLAGS} }-Wl,-rpath,/opt/rh/gcc-toolset-10/root/usr/lib64"
+      fi
+      ./configure --with-php-config=${php_install_dir}/bin/php-config || exit $?
+      make -j ${grpc_jobs} || exit $?
+      make install
+    )
+    local grpc_build_status=$?
     popd > /dev/null
-    if [ -f "${phpExtensionDir}/grpc.so" ]; then
+    if [ "${grpc_build_status}" -eq 0 ] && [ -f "${phpExtensionDir}/grpc.so" ]; then
       echo 'extension=grpc.so' > ${php_install_dir}/etc/php.d/06-grpc.ini
       echo "${CSUCCESS}PHP grpc module installed successfully! ${CEND}"
       rm -rf grpc-${grpc_ver}
     else
       echo "${CFAILURE}PHP grpc module install failed, Please contact the author! ${CEND}" && grep -Ew 'NAME|ID|ID_LIKE|VERSION_ID|PRETTY_NAME' /etc/os-release
+      [ "${grpc_build_status}" -ne 0 ] || grpc_build_status=1
+      popd > /dev/null
+      return "${grpc_build_status}"
     fi
     popd > /dev/null
   fi

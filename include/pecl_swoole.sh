@@ -41,13 +41,17 @@ Install_pecl_swoole() {
       ./configure --with-php-config=${php_install_dir}/bin/php-config --enable-openssl --with-openssl-dir=${openssl_install_dir} --enable-http2 --enable-swoole-json --enable-swoole-curl
     fi
     make -j ${THREAD} && make install
+    local swoole_build_status=$?
     popd > /dev/null
-    if [ -f "${phpExtensionDir}/swoole.so" ]; then
+    if [ "${swoole_build_status}" -eq 0 ] && [ -f "${phpExtensionDir}/swoole.so" ]; then
       echo 'extension=swoole.so' > ${php_install_dir}/etc/php.d/06-swoole.ini
       echo "${CSUCCESS}PHP swoole module installed successfully! ${CEND}"
       rm -rf swoole-${swoole_ver} swoole-${swoole_oldver} swoole-${swoole_php7_ver} swoole-1.10.5 swoole-4.5.2
     else
       echo "${CFAILURE}PHP swoole module install failed, Please contact the author! ${CEND}" && grep -Ew 'NAME|ID|ID_LIKE|VERSION_ID|PRETTY_NAME' /etc/os-release
+      [ "${swoole_build_status}" -ne 0 ] || swoole_build_status=1
+      popd > /dev/null
+      return "${swoole_build_status}"
     fi
     popd > /dev/null
   fi
