@@ -139,6 +139,8 @@ Download_src() {
   elif [[ "${filename}" =~ ^mariadb-([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz$ ]]; then
     urls+=("https://archive.mariadb.org/mariadb-${BASH_REMATCH[1]}/source/${filename}")
     urls+=("https://mirrors.tuna.tsinghua.edu.cn/mariadb/mariadb-${BASH_REMATCH[1]}/source/${filename}")
+  elif [[ "${filename}" =~ ^fail2ban-([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz$ ]]; then
+    urls+=("https://github.com/fail2ban/fail2ban/archive/refs/tags/${BASH_REMATCH[1]}.tar.gz")
   fi
 
   local success=0

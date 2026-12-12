@@ -185,4 +185,4 @@ luajit2_ver=2.1-20261117
 lua_resty_core_ver=0.1.32
 lua_resty_lrucache_ver=0.15
 lua_cjson_ver=2.1.0.20
-fail2ban_ver=master
+fail2ban_ver=1.1.1
