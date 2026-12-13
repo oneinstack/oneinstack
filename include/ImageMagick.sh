@@ -51,6 +51,10 @@ Install_pecl_imagick() {
       tar xzf imagick-${imagick_ver}.tgz
       pushd imagick-${imagick_ver} > /dev/null
     fi
+    if [[ "${PHP_main_ver}" == '8.6' ]]; then
+      # PHP 8.6 removed XtOffsetOf; use its standard C equivalent (Imagick#795).
+      sed -i 's/XtOffsetOf/offsetof/g' imagick.c php_imagick_defs.h
+    fi
     export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig
     ${php_install_dir}/bin/phpize
     ./configure --with-php-config=${php_install_dir}/bin/php-config --with-imagick=${imagick_install_dir}
