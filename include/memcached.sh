@@ -85,7 +85,7 @@ Install_pecl_memcached() {
       tar xzf libmemcached-${libmemcached_ver}.tar.gz
       pushd libmemcached-${libmemcached_ver} > /dev/null
       mkdir -p build && pushd build > /dev/null
-      $CMAKE -DCMAKE_INSTALL_PREFIX=/usr/local -DCMAKE_INSTALL_LIBDIR=lib -DENABLE_SASL=ON ..
+      $CMAKE -DCMAKE_INSTALL_PREFIX=/usr/local -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_C_FLAGS=-std=gnu99 -DENABLE_SASL=ON ..
       make -j ${THREAD} && make install
       popd > /dev/null
       popd > /dev/null
