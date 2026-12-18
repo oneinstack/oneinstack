@@ -11,6 +11,9 @@ Install_valkey_server() {
   pushd ${oneinstack_dir}/src > /dev/null
   tar xzf valkey-${valkey_ver}.tar.gz
   pushd valkey-${valkey_ver} > /dev/null
+  if [ "${Platform}" == 'centos' ] && [ "${RHEL_ver}" == '7' ] && [ -f /opt/rh/devtoolset-11/enable ]; then
+    . /opt/rh/devtoolset-11/enable
+  fi
   make -C src OPTIMIZATION="-O3 -fno-omit-frame-pointer" -j ${THREAD}
   if [ -f "src/valkey-server" ]; then
     mkdir -p ${valkey_install_dir}/{bin,etc,var}

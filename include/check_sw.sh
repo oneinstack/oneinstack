@@ -129,6 +129,17 @@ installDepsRHEL() {
   echo "${CMSG}Installing dependencies packages...${CEND}"
   # Install needed packages
   pkgList="tar perl perl-core perl-IPC-Cmd perl-FindBin deltarpm libsodium libsodium-devel drpm gcc gcc-c++ make cmake autoconf libjpeg libjpeg-dev libjpeg-devel libbz2-dev libjpeg-turbo libjpeg-turbo-devel libpng libpng-devel libxml2 libxml2-devel zlib zlib-devel libzip libzip-devel glibc glibc-devel glibc-langpack-en libxcrypt-compat krb5-devel libcurl4-openssl-dev libc-client libc-client-devel glib2 glib2-devel bzip2 bzip2-devel ncurses ncurses-devel ncurses-compat-libs libaio numactl numactl-libs readline-devel curl-devel libcurl-devel e2fsprogs e2fsprogs-devel krb5-devel libidn libidn-devel openssl openssl-devel net-tools libxslt-devel libssl-dev libicu-devel libevent-devel libtool libtool-ltdl bison flex gd-devel vim-enhanced pcre-devel libmcrypt libsqlite3-dev libmcrypt-devel mhash mhash-devel mcrypt zip unzip chrony oniguruma-devel rpcgen sqlite-devel sysstat patch bc expect expat-devel perl-devel oniguruma oniguruma-devel libtirpc-devel nss libnsl rsync rsyslog git lsof lrzsz psmisc wget which util-linux procps-ng diffutils initscripts-service initscripts libselinux-utils kmod libatomic libquadmath-devel tmux chkconfig firewalld"
+  if [ "${Platform}" == 'centos' ] && [ "${RHEL_ver}" == '7' ] && [ "${valkey_flag}" == 'y' ]; then
+    yum -y install centos-release-scl-rh
+    local scl_repo_file=/etc/yum.repos.d/CentOS-SCLo-scl-rh.repo
+    if [ -f "${scl_repo_file}" ]; then
+      local scl_baseurl='https://vault.centos.org/centos/7/sclo/$basearch/rh/'
+      [ "${OUTIP_STATE}"x == "China"x ] && scl_baseurl='https://mirrors.aliyun.com/centos-vault/7.9.2009/sclo/$basearch/rh/'
+      sed -i -e "s|^#baseurl=.*|baseurl=${scl_baseurl}|" \
+        -e 's|^mirrorlist=|#mirrorlist=|' "${scl_repo_file}"
+      pkgList="${pkgList} devtoolset-11-gcc devtoolset-11-gcc-c++"
+    fi
+  fi
   if [ "${pecl_swoole}" == '1' ] && [ "${RHEL_ver}" == '8' ]; then
     pkgList="${pkgList} brotli-devel"
   fi

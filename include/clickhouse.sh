@@ -15,7 +15,7 @@ Install_ClickHouse() {
   [ $? -ne 0 ] && useradd -M -s /sbin/nologin clickhouse
 
   mkdir -p ${clickhouse_install_dir}/{bin,etc/clickhouse-server,etc/clickhouse-client}
-  mkdir -p ${clickhouse_data_dir}/{tmp,user_files,format_schemas}
+  mkdir -p ${clickhouse_data_dir}/{tmp,user_files,format_schemas,access,caches}
   mkdir -p /var/log/clickhouse-server /etc/clickhouse-server /etc/clickhouse-client
 
   # Extract prebuilt static binaries
@@ -50,9 +50,7 @@ Install_ClickHouse() {
 
     # Adjust paths in config.xml
     if [ -f "/etc/clickhouse-server/config.xml" ]; then
-      sed -i "s@<path>/var/lib/clickhouse/</path>@<path>${clickhouse_data_dir}/</path>@g" /etc/clickhouse-server/config.xml
-      sed -i "s@<tmp_path>/var/lib/clickhouse/tmp/</tmp_path>@<tmp_path>${clickhouse_data_dir}/tmp/</tmp_path>@g" /etc/clickhouse-server/config.xml
-      sed -i "s@<user_files_path>/var/lib/clickhouse/user_files/</user_files_path>@<user_files_path>${clickhouse_data_dir}/user_files/</user_files_path>@g" /etc/clickhouse-server/config.xml
+      sed -i "s@/var/lib/clickhouse/@${clickhouse_data_dir}/@g" /etc/clickhouse-server/config.xml
       sed -i "s@<!-- <listen_host>::</listen_host> -->@<listen_host>127.0.0.1</listen_host>@g" /etc/clickhouse-server/config.xml
       sed -i "s@<!-- <listen_host>0.0.0.0</listen_host> -->@<listen_host>127.0.0.1</listen_host>@g" /etc/clickhouse-server/config.xml
     fi
