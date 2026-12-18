@@ -56,9 +56,15 @@ Download_src() {
   # 1. ALWAYS inject cdn.oneinstack.com/oneinstack/src as the absolute primary
   local oneinstack_url="https://cdn.oneinstack.com/oneinstack/src/${filename}"
   urls+=("${oneinstack_url}")
+
+  # PHP source archives use the OneinStack mirror as the CDN fallback.
+  local oneinstack_mirror_url="https://mirrors.oneinstack.com/oneinstack/src/${filename}"
+  if [[ "${filename}" =~ ^php-[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz$ ]]; then
+    urls+=("${oneinstack_mirror_url}")
+  fi
   
   # 2. Add the requested src_url if it's different
-  if [ "${src_url}" != "${oneinstack_url}" ]; then
+  if [ "${src_url}" != "${oneinstack_url}" ] && [ "${src_url}" != "${oneinstack_mirror_url}" ]; then
     urls+=("${src_url}")
   fi
 
