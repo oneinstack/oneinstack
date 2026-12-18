@@ -173,15 +173,23 @@ PHP_ICU_OS_Compatibility_Notice() {
   return 1
 }
 
+# PHP versions that can fall back to an isolated source-built ICU when the
+# OS-provided system ICU is outside their tested compatibility range.
+PHP_ICU_Allows_Isolated_Fallback() {
+  [ "$1" == "56" ] && PHP_ICU_Version "$1" >/dev/null 2>&1
+}
+
 # Return 0 if php_code can be installed via package manager (DNF/Remi or APT/Sury)
-# OR its source build is compatible with the given (or unknown) system ICU.
+# OR its source build is compatible with the given (or unknown) system ICU
+# (or supports an isolated source-built ICU fallback).
 PHP_Option_Is_Available() {
   local php_code="$1" icu_version="${2:-}"
   if type PHP_Pkg_Eligible >/dev/null 2>&1 && PHP_Pkg_Eligible "${php_code}"; then
     return 0
   fi
   [ -z "${icu_version}" ] && return 0
-  PHP_ICU_Is_Compatible "${php_code}" "${icu_version}"
+  PHP_ICU_Is_Compatible "${php_code}" "${icu_version}" && return 0
+  PHP_ICU_Allows_Isolated_Fallback "${php_code}"
 }
 
 # Return 0 for a compatible system ICU, 1 for an incompatible one, and 2 when
@@ -205,6 +213,10 @@ PHP_Check_ICU_Compatibility() {
   }
   maximum=$(PHP_ICU_Version "${php_code}") || return 1
   if ! PHP_ICU_Is_Compatible "${php_code}" "${icu_version}"; then
+    if PHP_ICU_Allows_Isolated_Fallback "${php_code}"; then
+      echo "${CMSG}System ICU ${icu_version} is outside PHP ${php_code}'s ${minimum}-${maximum} range; PHP ${php_code} will use an isolated ICU ${maximum} source build.${CEND}"
+      return 0
+    fi
     echo "${CFAILURE}PHP ${php_code} source intl build supports ICU ${minimum}-${maximum}; system ICU ${icu_version} is outside this range.${CEND}"
     PHP_ICU_Manual_Test_Advice
     return 1
@@ -224,20 +236,98 @@ PHP_Default_Compatible_Option() {
   return 1
 }
 
+# Build an isolated ICU under /usr/local/oneinstack/icu/<ver> with self-contained RPATH,
+# without mutating global PATH, LD_LIBRARY_PATH, or /etc/ld.so.conf.d.
+PHP_Build_Isolated_ICU() {
+  local php_code="$1" icu_version icu_source_ver icu_prefix archive build_dir
+  icu_version=$(PHP_ICU_Version "${php_code}") || {
+    echo "${CFAILURE}No tested ICU source version is configured for PHP ${php_code}.${CEND}"
+    return 1
+  }
+  icu_source_ver=${icu_version//./_}
+  icu_prefix="/usr/local/oneinstack/icu/${icu_version}"
+  archive="icu4c-${icu_source_ver}-src.tgz"
+
+  if [ ! -x "${icu_prefix}/bin/icu-config" ] || [ "$("${icu_prefix}/bin/icu-config" --version 2>/dev/null)" != "${icu_version}" ]; then
+    [ -d "${oneinstack_dir}/src" ] || mkdir -p "${oneinstack_dir}/src"
+    pushd "${oneinstack_dir}/src" > /dev/null || return 1
+    if [ ! -s "${archive}" ]; then
+      src_url="${mirror_link}/oneinstack/src/${archive}"
+      Download_src no_kill
+      if [ ! -s "${archive}" ]; then
+        echo "${CFAILURE}Failed to download ICU ${icu_version}.${CEND}"
+        popd > /dev/null
+        return 1
+      fi
+    fi
+
+    build_dir=$(mktemp -d "${oneinstack_dir}/src/.icu-${icu_source_ver}-XXXXXX") || {
+      popd > /dev/null
+      return 1
+    }
+    if ! tar xzf "${archive}" -C "${build_dir}"; then
+      rm -rf "${build_dir}"
+      popd > /dev/null
+      echo "${CFAILURE}Failed to extract ICU ${icu_version}.${CEND}"
+      return 1
+    fi
+    if ! (
+      cd "${build_dir}/icu/source" &&
+      LDFLAGS="-Wl,-rpath,${icu_prefix}/lib${LDFLAGS:+ ${LDFLAGS}}" ./configure --prefix="${icu_prefix}" --enable-rpath &&
+      make -j "${THREAD:-2}" &&
+      make install
+    ); then
+      rm -rf "${build_dir}"
+      popd > /dev/null
+      echo "${CFAILURE}Failed to build ICU ${icu_version}.${CEND}"
+      return 1
+    fi
+    rm -rf "${build_dir}"
+    popd > /dev/null
+  fi
+
+  if [ ! -x "${icu_prefix}/bin/icu-config" ] || [ "$("${icu_prefix}/bin/icu-config" --version 2>/dev/null)" != "${icu_version}" ]; then
+    echo "${CFAILURE}ICU ${icu_version} was not installed correctly.${CEND}"
+    return 1
+  fi
+
+  export PHP_ISOLATED_ICU_DIR="${icu_prefix}"
+  export PHP_ICU_PKG_CONFIG_PATH="${icu_prefix}/lib/pkgconfig:${icu_prefix}/lib64/pkgconfig"
+  export PHP_ICU_PREPARED_FOR="${php_code}"
+  echo "Using isolated ICU ${icu_version} for PHP ${php_code} source build (${icu_prefix})"
+}
+
 # Validate system ICU for a source-compiled PHP build and export system pkgconfig
 # paths for appending (never prepending) in PHP source build scripts.
+# Fall back to an isolated ICU build only when system ICU is incompatible and
+# the target PHP version explicitly supports isolated fallback.
 PHP_Prepare_ICU() {
   local php_code="$1" icu_version multiarch
+  unset PHP_ISOLATED_ICU_DIR PHP_ICU_PREPARED_FOR
   icu_version=$(PHP_System_ICU_Version)
   if [ -z "${icu_version}" ]; then
+    if PHP_ICU_Allows_Isolated_Fallback "${php_code}"; then
+      PHP_Build_Isolated_ICU "${php_code}"
+      return $?
+    fi
     echo "${CFAILURE}Cannot determine the system ICU version after dependency installation.${CEND}"
     PHP_ICU_OS_Compatibility_Notice
     PHP_ICU_Manual_Test_Advice
     return 1
   fi
-  PHP_Check_ICU_Compatibility "${php_code}" "${icu_version}" || return 1
+
+  if ! PHP_ICU_Is_Compatible "${php_code}" "${icu_version}"; then
+    if PHP_ICU_Allows_Isolated_Fallback "${php_code}"; then
+      echo "${CMSG}System ICU ${icu_version} is outside PHP ${php_code}'s $(PHP_ICU_Range "${php_code}") range; building isolated ICU $(PHP_ICU_Version "${php_code}").${CEND}"
+      PHP_Build_Isolated_ICU "${php_code}"
+      return $?
+    fi
+    PHP_Check_ICU_Compatibility "${php_code}" "${icu_version}"
+    return 1
+  fi
 
   multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || true)
   export PHP_ICU_PKG_CONFIG_PATH="/usr/lib/pkgconfig:/usr/lib64/pkgconfig${multiarch:+:/usr/lib/${multiarch}/pkgconfig}"
+  export PHP_ICU_PREPARED_FOR="${php_code}"
   echo "Using system ICU ${icu_version} for PHP ${php_code} source build; supported range: $(PHP_ICU_Range "${php_code}")"
 }

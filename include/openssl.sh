@@ -204,7 +204,8 @@ Install_openSSL() {
       make clean
       ./config -Wl,-rpath=${openssl_install_dir}/lib -fPIC --prefix=${openssl_install_dir} --openssldir=${openssl_install_dir}
       make depend
-      make -j ${THREAD} && make install
+      # OpenSSL 1.0.2 recursive Makefiles are not parallel-make safe (e.g. GNU make 4.2.1 on Debian 10).
+      make -j1 && make install
       popd > /dev/null
       if [ -f "${openssl_install_dir}/lib/libcrypto.a" ]; then
         echo "${CSUCCESS}openSSL installed successfully! ${CEND}"

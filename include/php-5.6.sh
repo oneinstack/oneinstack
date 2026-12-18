@@ -9,6 +9,12 @@
 #       https://github.com/oneinstack/oneinstack
 
 Install_PHP56() {
+  if [ "${PHP_ICU_PREPARED_FOR:-}" != "56" ]; then
+    type PHP_Prepare_ICU >/dev/null 2>&1 || [ ! -f "${oneinstack_dir}/include/php_icu.sh" ] || . "${oneinstack_dir}/include/php_icu.sh"
+    if type PHP_Prepare_ICU >/dev/null 2>&1; then
+      PHP_Prepare_ICU 56 || return 1
+    fi
+  fi
   pushd ${oneinstack_dir}/src > /dev/null
   if [ ! -e "/usr/local/lib/libiconv.la" ]; then
     tar xzf libiconv-${libiconv_ver}.tar.gz
@@ -117,9 +123,19 @@ Install_PHP56() {
   make clean
   [ ! -d "${php_install_dir}" ] && mkdir -p ${php_install_dir}
   intl_modules_options='--enable-intl'
+  local -a php56_configure_env=()
+  if [ -n "${PHP_ISOLATED_ICU_DIR:-}" ] && [ -x "${PHP_ISOLATED_ICU_DIR}/bin/icu-config" ]; then
+    intl_modules_options="--enable-intl --with-icu-dir=${PHP_ISOLATED_ICU_DIR}"
+    php56_configure_env=(
+      "PATH=${PHP_ISOLATED_ICU_DIR}/bin:${PATH}"
+      "PKG_CONFIG_PATH=${PHP_ISOLATED_ICU_DIR}/lib/pkgconfig:${PHP_ISOLATED_ICU_DIR}/lib64/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+      "CPPFLAGS=-I${PHP_ISOLATED_ICU_DIR}/include${CPPFLAGS:+ ${CPPFLAGS}}"
+      "LDFLAGS=-L${PHP_ISOLATED_ICU_DIR}/lib -Wl,--disable-new-dtags -Wl,-rpath,${PHP_ISOLATED_ICU_DIR}/lib${LDFLAGS:+ ${LDFLAGS}}"
+    )
+  fi
   [ "${phpcache_option}" == '1' ] && phpcache_arg='--enable-opcache' || phpcache_arg='--disable-opcache'
   if [ "${apache_mode_option}" == '2' ]; then
-    ./configure --prefix=${php_install_dir} --with-config-file-path=${php_install_dir}/etc \
+    env ${php56_configure_env[@]+"${php56_configure_env[@]}"} ./configure --prefix=${php_install_dir} --with-config-file-path=${php_install_dir}/etc \
     --with-config-file-scan-dir=${php_install_dir}/etc/php.d \
     --with-apxs2=${apache_install_dir}/bin/apxs ${phpcache_arg} --disable-fileinfo \
     --with-mysql=mysqlnd --with-mysqli=mysqlnd --with-pdo-mysql=mysqlnd \
@@ -130,7 +146,7 @@ Install_PHP56() {
     --with-mhash --enable-pcntl --enable-sockets --with-xmlrpc --enable-ftp --with-xsl ${intl_modules_options} \
     --with-gettext --enable-zip --enable-soap --disable-debug ${php_modules_options}
   else
-    ./configure --prefix=${php_install_dir} --with-config-file-path=${php_install_dir}/etc \
+    env ${php56_configure_env[@]+"${php56_configure_env[@]}"} ./configure --prefix=${php_install_dir} --with-config-file-path=${php_install_dir}/etc \
     --with-config-file-scan-dir=${php_install_dir}/etc/php.d \
     --with-fpm-user=${run_user} --with-fpm-group=${run_group} --enable-fpm ${phpcache_arg} --disable-fileinfo \
     --with-mysql=mysqlnd --with-mysqli=mysqlnd --with-pdo-mysql=mysqlnd \

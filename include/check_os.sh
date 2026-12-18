@@ -15,6 +15,30 @@ else
   kill -9 $$; exit 1;
 fi
 
+fixDebian10ArchiveSources() {
+  [ "${Platform}" == 'debian' ] && [ "${Debian_ver}" == '10' ] || return 1
+  local apt_source changed=0 uses_archive=0
+  for apt_source in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
+    [ -f "${apt_source}" ] || continue
+    if grep -Eq '^[[:space:]]*deb(-src)?[[:space:]]+.*(deb|security|ftp(\.[a-z]{2})?)\.debian\.org([[:space:]]|/).*[[:space:]]buster' "${apt_source}"; then
+      sed -E -i '/^[[:space:]]*deb(-src)?[[:space:]].*[[:space:]]buster/ {
+        s@https?://(deb|security)\.debian\.org/debian-security/?([[:space:]])@http://archive.debian.org/debian-security\2@g
+        s@https?://security\.debian\.org/?([[:space:]])@http://archive.debian.org/debian-security\1@g
+        s@https?://(deb|ftp(\.[a-z]{2})?)\.debian\.org/debian/?([[:space:]])@http://archive.debian.org/debian\3@g
+      }' "${apt_source}"
+      changed=1
+      uses_archive=1
+    elif grep -Eq '^[[:space:]]*deb(-src)?[[:space:]]+.*archive\.debian\.org([[:space:]]|/).*[[:space:]]buster' "${apt_source}"; then
+      uses_archive=1
+    fi
+  done
+  if [ "${uses_archive}" -eq 1 ]; then
+    mkdir -p /etc/apt/apt.conf.d
+    echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99oneinstack-debian-archive
+  fi
+  [ "${changed}" -eq 1 ]
+}
+
 # Get OS Version
 Platform=${ID,,}
 VERSION_MAIN_ID=${VERSION_ID%%.*}
@@ -87,7 +111,11 @@ elif [[ "${Platform}" =~ ^debian$|^deepin$|^kali$ ]]; then
   PM=apt-get
   Family=debian
   Debian_ver=${VERSION_MAIN_ID}
-  if [[ "${Platform}" =~ ^deepin$ ]]; then
+  if [ "${Platform}" == 'debian' ] && [ "${Debian_ver}" == '10' ]; then
+    # Debian 10 (buster) reached EOL (2024-06-30): deb.debian.org/security.debian.org
+    # buster repos moved to archive.debian.org with expired Valid-Until timestamps.
+    fixDebian10ArchiveSources >/dev/null 2>&1 || true
+  elif [[ "${Platform}" =~ ^deepin$ ]]; then
     [[ "${Debian_ver}" =~ ^20$ ]] && Debian_ver=10
     [[ "${Debian_ver}" =~ ^23$ ]] && Debian_ver=11
   elif [[ "${Platform}" =~ ^kali$ ]]; then
