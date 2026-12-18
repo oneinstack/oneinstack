@@ -9,6 +9,8 @@
 #       https://github.com/oneinstack/oneinstack
 
 Install_PHP56() {
+  . "${oneinstack_dir}/include/php_icu.sh"
+  PHP_Prepare_ICU 56 || return 1
   pushd ${oneinstack_dir}/src > /dev/null
   if [ ! -e "/usr/local/lib/libiconv.la" ]; then
     tar xzf libiconv-${libiconv_ver}.tar.gz

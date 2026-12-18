@@ -181,7 +181,12 @@ PHP_Option_Is_Available() {
     return 0
   fi
   [ -z "${icu_version}" ] && return 0
-  PHP_ICU_Is_Compatible "${php_code}" "${icu_version}"
+  if PHP_ICU_Is_Compatible "${php_code}" "${icu_version}"; then
+    return 0
+  fi
+  # PHP 5.6 can use the pinned, source-built ICU 60.3 instead of the newer
+  # system ICU available on Debian 10 and similar distributions.
+  [ "${php_code}" == "56" ] && PHP_ICU_Version "${php_code}" >/dev/null
 }
 
 # Return 0 for a compatible system ICU, 1 for an incompatible one, and 2 when
@@ -205,6 +210,10 @@ PHP_Check_ICU_Compatibility() {
   }
   maximum=$(PHP_ICU_Version "${php_code}") || return 1
   if ! PHP_ICU_Is_Compatible "${php_code}" "${icu_version}"; then
+    if [ "${php_code}" == "56" ]; then
+      echo "${CMSG}System ICU ${icu_version} is outside PHP ${php_code}'s ${minimum}-${maximum} range; PHP ${php_code} will use an isolated ICU ${maximum} source build.${CEND}"
+      return 0
+    fi
     echo "${CFAILURE}PHP ${php_code} source intl build supports ICU ${minimum}-${maximum}; system ICU ${icu_version} is outside this range.${CEND}"
     PHP_ICU_Manual_Test_Advice
     return 1
@@ -227,17 +236,65 @@ PHP_Default_Compatible_Option() {
 # Validate system ICU for a source-compiled PHP build and export system pkgconfig
 # paths for appending (never prepending) in PHP source build scripts.
 PHP_Prepare_ICU() {
-  local php_code="$1" icu_version multiarch
-  icu_version=$(PHP_System_ICU_Version)
-  if [ -z "${icu_version}" ]; then
-    echo "${CFAILURE}Cannot determine the system ICU version after dependency installation.${CEND}"
-    PHP_ICU_OS_Compatibility_Notice
-    PHP_ICU_Manual_Test_Advice
+  local php_code="$1" icu_version icu_source_ver icu_prefix archive build_dir
+  icu_version=$(PHP_ICU_Version "${php_code}") || {
+    echo "${CFAILURE}No tested ICU source version is configured for PHP ${php_code}.${CEND}"
+    return 1
+  }
+  icu_source_ver=${icu_version//./_}
+  icu_prefix="/usr/local/oneinstack/icu/${icu_version}"
+  archive="icu4c-${icu_source_ver}-src.tgz"
+
+  if [ ! -x "${icu_prefix}/bin/icu-config" ] || [ "$("${icu_prefix}/bin/icu-config" --version 2>/dev/null)" != "${icu_version}" ]; then
+    [ -d "${oneinstack_dir}/src" ] || mkdir -p "${oneinstack_dir}/src"
+    pushd "${oneinstack_dir}/src" > /dev/null || return 1
+    if [ ! -s "${archive}" ]; then
+      src_url="${mirror_link}/oneinstack/src/${archive}"
+      if ! Download_src; then
+        echo "${CFAILURE}Failed to download ICU ${icu_version}.${CEND}"
+        popd > /dev/null
+        return 1
+      fi
+    fi
+
+    build_dir=$(mktemp -d "${oneinstack_dir}/src/.icu-${icu_source_ver}-XXXXXX") || {
+      popd > /dev/null
+      return 1
+    }
+    if ! tar xzf "${archive}" -C "${build_dir}"; then
+      rm -rf "${build_dir}"
+      popd > /dev/null
+      echo "${CFAILURE}Failed to extract ICU ${icu_version}.${CEND}"
+      return 1
+    fi
+    if ! (
+      cd "${build_dir}/icu/source" &&
+      ./configure --prefix="${icu_prefix}" &&
+      make -j "${THREAD:-2}" &&
+      make install
+    ); then
+      rm -rf "${build_dir}"
+      popd > /dev/null
+      echo "${CFAILURE}Failed to build ICU ${icu_version}.${CEND}"
+      return 1
+    fi
+    rm -rf "${build_dir}"
+    popd > /dev/null
+  fi
+
+  if [ ! -x "${icu_prefix}/bin/icu-config" ] || [ "$("${icu_prefix}/bin/icu-config" --version 2>/dev/null)" != "${icu_version}" ]; then
+    echo "${CFAILURE}ICU ${icu_version} was not installed correctly.${CEND}"
     return 1
   fi
-  PHP_Check_ICU_Compatibility "${php_code}" "${icu_version}" || return 1
 
-  multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || true)
-  export PHP_ICU_PKG_CONFIG_PATH="/usr/lib/pkgconfig:/usr/lib64/pkgconfig${multiarch:+:/usr/lib/${multiarch}/pkgconfig}"
-  echo "Using system ICU ${icu_version} for PHP ${php_code} source build; supported range: $(PHP_ICU_Range "${php_code}")"
+  mkdir -p /etc/ld.so.conf.d || return 1
+  printf '%s/lib\n' "${icu_prefix}" > "/etc/ld.so.conf.d/oneinstack-icu-${icu_source_ver}.conf" || return 1
+  ldconfig || return 1
+
+  export PATH="${icu_prefix}/bin:${PATH}"
+  export PKG_CONFIG_PATH="${icu_prefix}/lib/pkgconfig:${icu_prefix}/lib64/pkgconfig:${PKG_CONFIG_PATH:-}"
+  export CPPFLAGS="-I${icu_prefix}/include ${CPPFLAGS:-}"
+  export LDFLAGS="-L${icu_prefix}/lib -Wl,-rpath,${icu_prefix}/lib ${LDFLAGS:-}"
+  export LD_LIBRARY_PATH="${icu_prefix}/lib:${LD_LIBRARY_PATH:-}"
+  echo "Using isolated ICU ${icu_version} for PHP ${php_code} (${icu_prefix})"
 }

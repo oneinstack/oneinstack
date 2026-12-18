@@ -7,6 +7,23 @@
 #       https://oneinstack.com
 #       https://github.com/oneinstack/oneinstack
 
+fixDebian10ArchiveSources() {
+  [ "${Debian_ver}" == "10" ] || return 1
+  local apt_source changed=0
+  for apt_source in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
+    [ -f "${apt_source}" ] || continue
+    if grep -Eq '^[[:space:]]*deb(-src)?[[:space:]]+.*debian\.org/.*[[:space:]]buster' "${apt_source}"; then
+      sed -E -i '/^[[:space:]]*deb(-src)?[[:space:]].*[[:space:]]buster/ {
+        s@https?://deb\.debian\.org/debian-security/?@http://archive.debian.org/debian-security@g
+        s@https?://security\.debian\.org/debian-security/?@http://archive.debian.org/debian-security@g
+        s@https?://deb\.debian\.org/debian/?@http://archive.debian.org/debian@g
+      }' "${apt_source}"
+      changed=1
+    fi
+  done
+  [ "${changed}" -eq 1 ]
+}
+
 installDepsDebian() {
   echo "${CMSG}Removing the conflicting packages...${CEND}"
   if [ "${apache_flag}" == 'y' ]; then

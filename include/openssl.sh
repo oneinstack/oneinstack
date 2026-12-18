@@ -204,7 +204,12 @@ Install_openSSL() {
       make clean
       ./config -Wl,-rpath=${openssl_install_dir}/lib -fPIC --prefix=${openssl_install_dir} --openssldir=${openssl_install_dir}
       make depend
-      make -j ${THREAD} && make install
+      # Debian 10's GNU make 4.2.1 loses jobserver descriptors in OpenSSL 1.0.2 recursive builds.
+      if [ "${Debian_ver}" == '10' ]; then
+        make -j1 && make install
+      else
+        make -j ${THREAD} && make install
+      fi
       popd > /dev/null
       if [ -f "${openssl_install_dir}/lib/libcrypto.a" ]; then
         echo "${CSUCCESS}openSSL installed successfully! ${CEND}"

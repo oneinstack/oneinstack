@@ -31,6 +31,7 @@ pushd ${oneinstack_dir} > /dev/null
 . ./include/check_dir.sh
 . ./include/download.sh
 . ./include/get_char.sh
+. ./include/check_sw.sh
 
 dbrootpwd=`< /dev/urandom tr -dc A-Za-z0-9 | head -c8`
 dbpostgrespwd=`< /dev/urandom tr -dc A-Za-z0-9 | head -c8`
@@ -1239,7 +1240,12 @@ fi
 # install wget gcc curl openssl
 if [ ! -e ~/.oneinstack ]; then
   downloadDepsSrc=1
-  [ "${PM}" == 'apt-get' ] && apt-get -y update > /dev/null
+  if [ "${PM}" == 'apt-get' ] && ! apt-get -y update > /dev/null; then
+    if fixDebian10ArchiveSources; then
+      echo "${CWARNING}Debian 10 repositories are unavailable; retrying with the official archive.${CEND}"
+      apt-get -o Acquire::Check-Valid-Until=false -y update > /dev/null
+    fi
+  fi
   [ "${PM}" == 'yum' ] && yum clean all > /dev/null
   xz_package=xz
   [ "${PM}" == 'apt-get' ] && xz_package=xz-utils
