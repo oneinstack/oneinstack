@@ -117,14 +117,23 @@ Upgrade_PHP() {
     elif [[ "${NEW_php_ver}" =~ ^7\.3\. ]]; then
       src_url=${mirror_link}/oneinstack/src/php-7.3-CVE-2026-1119.patch && Download_src
       patch -d php-${NEW_php_ver} -p1 < php-7.3-CVE-2026-1119.patch
+      src_url=${mirror_link}/oneinstack/src/php-7.3-CVE-2026-1217.patch && Download_src
+      patch -d php-${NEW_php_ver} -p1 < php-7.3-CVE-2026-1217.patch
     elif [[ "${NEW_php_ver}" =~ ^7\.4\. ]]; then
       src_url=${mirror_link}/oneinstack/src/php-7.4-CVE-2026-109618-109619.patch && Download_src
       patch -d php-${NEW_php_ver} -p1 < php-7.4-CVE-2026-109618-109619.patch
       src_url=${mirror_link}/oneinstack/src/php-7.4-CVE-2026-1119.patch && Download_src
       patch -d php-${NEW_php_ver} -p1 < php-7.4-CVE-2026-1119.patch
+      src_url=${mirror_link}/oneinstack/src/php-7.4-CVE-2026-1217.patch && Download_src
+      patch -d php-${NEW_php_ver} -p1 < php-7.4-CVE-2026-1217.patch
+    elif [[ "${NEW_php_ver}" =~ ^8\.0\. ]]; then
+      src_url=${mirror_link}/oneinstack/src/php-8.0-CVE-2026-1217.patch && Download_src
+      patch -d php-${NEW_php_ver} -p1 < php-8.0-CVE-2026-1217.patch
     elif [[ "${NEW_php_ver}" =~ ^8\.1\. ]]; then
       src_url=${mirror_link}/oneinstack/src/php-8.1-CVE-2026-109618-109619.patch && Download_src
       patch -d php-${NEW_php_ver} -p1 < php-8.1-CVE-2026-109618-109619.patch
+      src_url=${mirror_link}/oneinstack/src/php-8.1-CVE-2026-1217.patch && Download_src
+      patch -d php-${NEW_php_ver} -p1 < php-8.1-CVE-2026-1217.patch
     fi
     pushd php-${NEW_php_ver}
     if [[ "${OLD_php_ver%.*}" =~ ^7.[1-4]$|^8.[0-1]$ ]] && [ -e ext/openssl/openssl.c ] && ! grep -Eqi '^#ifdef RSA_SSLV23_PADDING' ext/openssl/openssl.c; then

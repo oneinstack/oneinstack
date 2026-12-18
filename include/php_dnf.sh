@@ -241,6 +241,7 @@ Download_PHP_Version_Src() {
     73)
       src_url=${mirror_link}/oneinstack/src/php-${php73_ver}.tar.gz && Download_src
       src_url=${mirror_link}/oneinstack/src/php-7.3-CVE-2026-1119.patch && Download_src
+      src_url=${mirror_link}/oneinstack/src/php-7.3-CVE-2026-1217.patch && Download_src
       src_url=${mirror_link}/oneinstack/src/argon2-${argon2_ver}.tar.gz && Download_src
       src_url=${mirror_link}/oneinstack/src/libsodium-${libsodium_ver}.tar.gz && Download_src
       ;;
@@ -248,12 +249,14 @@ Download_PHP_Version_Src() {
       src_url=${mirror_link}/oneinstack/src/php-${php74_ver}.tar.gz && Download_src
       src_url=${mirror_link}/oneinstack/src/php-7.4-CVE-2026-109618-109619.patch && Download_src
       src_url=${mirror_link}/oneinstack/src/php-7.4-CVE-2026-1119.patch && Download_src
+      src_url=${mirror_link}/oneinstack/src/php-7.4-CVE-2026-1217.patch && Download_src
       src_url=${mirror_link}/oneinstack/src/argon2-${argon2_ver}.tar.gz && Download_src
       src_url=${mirror_link}/oneinstack/src/libsodium-${libsodium_ver}.tar.gz && Download_src
       src_url=${mirror_link}/oneinstack/src/libzip-${libzip_ver}.tar.gz && Download_src
       ;;
     80)
       src_url=${mirror_link}/oneinstack/src/php-${php80_ver}.tar.gz && Download_src
+      src_url=${mirror_link}/oneinstack/src/php-8.0-CVE-2026-1217.patch && Download_src
       src_url=${mirror_link}/oneinstack/src/argon2-${argon2_ver}.tar.gz && Download_src
       src_url=${mirror_link}/oneinstack/src/libsodium-${libsodium_ver}.tar.gz && Download_src
       src_url=${mirror_link}/oneinstack/src/libzip-${libzip_ver}.tar.gz && Download_src
@@ -261,6 +264,7 @@ Download_PHP_Version_Src() {
     81)
       src_url=${mirror_link}/oneinstack/src/php-${php81_ver}.tar.gz && Download_src
       src_url=${mirror_link}/oneinstack/src/php-8.1-CVE-2026-109618-109619.patch && Download_src
+      src_url=${mirror_link}/oneinstack/src/php-8.1-CVE-2026-1217.patch && Download_src
       src_url=${mirror_link}/oneinstack/src/argon2-${argon2_ver}.tar.gz && Download_src
       src_url=${mirror_link}/oneinstack/src/libsodium-${libsodium_ver}.tar.gz && Download_src
       src_url=${mirror_link}/oneinstack/src/libzip-${libzip_ver}.tar.gz && Download_src

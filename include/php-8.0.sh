@@ -102,6 +102,10 @@ Install_PHP80() {
 
   tar xzf php-${php80_ver}.tar.gz
   pushd php-${php80_ver} > /dev/null
+  if [ -f ../php-8.0-CVE-2026-1217.patch ]; then
+    command -v patch >/dev/null 2>&1 || ${PM} -y install patch
+    patch -p1 < ../php-8.0-CVE-2026-1217.patch
+  fi
   if [ -e ext/openssl/openssl.c ] && ! grep -Eqi '^#ifdef RSA_SSLV23_PADDING' ext/openssl/openssl.c; then
     sed -i '/OPENSSL_SSLV23_PADDING/i#ifdef RSA_SSLV23_PADDING' ext/openssl/openssl.c
     sed -i '/OPENSSL_SSLV23_PADDING/a#endif' ext/openssl/openssl.c
