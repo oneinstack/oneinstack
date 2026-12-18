@@ -1274,6 +1274,12 @@ if [ ! -e ~/.oneinstack ]; then
   case "${Family}" in
     "rhel")
       installDepsRHEL 2>&1 | tee ${oneinstack_dir}/install.log
+      if [ "${Platform}" == 'centos' ] && [ "${RHEL_ver}" == '7' ] && [ "${valkey_flag}" == 'y' ]; then
+        rpm -q devtoolset-11-gcc devtoolset-11-gcc-c++ >/dev/null 2>&1 || {
+          echo "${CFAILURE}Devtoolset 11 is required to build Valkey on CentOS 7.${CEND}"
+          exit 1
+        }
+      fi
       . include/init_RHEL.sh 2>&1 | tee -a ${oneinstack_dir}/install.log
       ;;
     "debian")
