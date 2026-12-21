@@ -26,7 +26,24 @@ Install_MySQL57() {
     tar xzf boost_${boostVersion2}.tar.gz
     tar xzf mysql-${mysql57_ver}.tar.gz
     pushd mysql-${mysql57_ver}
+    cmake_major=$(cmake --version | awk 'NR==1 {split($3, version, "."); print version[1]}')
+    cmake_policy_args=()
+    if [[ "${cmake_major}" =~ ^[0-9]+$ ]] && [ "${cmake_major}" -ge 4 ]; then
+      sed -i \
+        -e '/CMAKE_POLICY(SET CMP0018 OLD)/d' \
+        -e '/CMAKE_POLICY(SET CMP0022 OLD)/d' \
+        -e '/CMAKE_POLICY(SET CMP0045 OLD)/d' \
+        -e '/CMAKE_POLICY(SET CMP0042 OLD)/d' \
+        CMakeLists.txt
+      sed -i \
+        -e '/GET_TARGET_PROPERTY(${LIB} TYPE LIBTYPE)/d' \
+        -e 's/GET_TARGET_PROPERTY(LIB_TYPE ${LIB} TYPE)/IF(TARGET ${LIB})\n      GET_TARGET_PROPERTY(LIB_TYPE ${LIB} TYPE)\n    ELSE()\n      SET(LIB_TYPE "")\n    ENDIF()/' \
+        cmake/libutils.cmake
+      sed -i 's@typedef void[[:space:]].*sig_return)();@typedef void (*sig_return)(int);@' include/my_global.h
+      cmake_policy_args=(-DCMAKE_POLICY_VERSION_MINIMUM=3.5)
+    fi
     cmake . -DCMAKE_INSTALL_PREFIX=${mysql_install_dir} \
+    "${cmake_policy_args[@]}" \
     -DMYSQL_DATADIR=${mysql_data_dir} \
     -DDOWNLOAD_BOOST=1 \
     -DWITH_BOOST=../boost_${boostVersion2} \
@@ -208,7 +225,8 @@ EOF
   [ -n "$(grep ^'export PATH=' /etc/profile)" -a -z "$(grep ${mysql_install_dir} /etc/profile)" ] && sed -i "s@^export PATH=\(.*\)@export PATH=${mysql_install_dir}/bin:\1@" /etc/profile
   . /etc/profile
 
-  ${mysql_install_dir}/bin/mysql -e "grant all privileges on *.* to root@'127.0.0.1' identified by \"${dbrootpwd}\" with grant option;"
+  ${mysql_install_dir}/bin/mysql -e "CREATE USER IF NOT EXISTS root@'127.0.0.1' IDENTIFIED BY \"${dbrootpwd}\";"
+  ${mysql_install_dir}/bin/mysql -e "grant all privileges on *.* to root@'127.0.0.1' with grant option;"
   ${mysql_install_dir}/bin/mysql -e "grant all privileges on *.* to root@'localhost' identified by \"${dbrootpwd}\" with grant option;"
   ${mysql_install_dir}/bin/mysql -uroot -p${dbrootpwd} -e "reset master;"
   rm -rf /etc/ld.so.conf.d/{mysql,mariadb,percona}*.conf
