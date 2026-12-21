@@ -1,0 +1,23 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -33,0 +34 @@
++IF(CMAKE_VERSION VERSION_LESS "4.0")
+@@ -50,0 +52 @@
++ENDIF()
+--- a/cmake/libutils.cmake
++++ b/cmake/libutils.cmake
+@@ -158,1 +158,1 @@
+-    IF(NOT _SKIP_PIC)
++    IF(NOT _SKIP_PIC AND CMAKE_VERSION VERSION_LESS "4.0")
+@@ -256,1 +256,5 @@
+-    GET_TARGET_PROPERTY(LIB_TYPE ${LIB} TYPE)
++    IF(TARGET "${LIB}")
++      GET_TARGET_PROPERTY(LIB_TYPE "${LIB}" TYPE)
++    ELSE()
++      SET(LIB_TYPE "LIB_TYPE-NOTFOUND")
++    ENDIF()
+--- a/include/my_global.h
++++ b/include/my_global.h
+@@ -216,1 +216,1 @@
+-typedef void	(*sig_return)();/* Returns type from signal */
++typedef void	(*sig_return)(int);/* Returns type from signal */
