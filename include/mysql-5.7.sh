@@ -9,6 +9,8 @@
 #       https://github.com/oneinstack/oneinstack
 
 Install_MySQL57() {
+  local cmake_major_version
+  local -a cmake_policy_args=()
   pushd ${oneinstack_dir}/src > /dev/null
   id -u mysql >/dev/null 2>&1
   [ $? -ne 0 ] && useradd -M -s /sbin/nologin mysql
@@ -25,8 +27,19 @@ Install_MySQL57() {
     boostVersion2=$(echo ${boost_oldver} | awk -F. '{print $1"_"$2"_"$3}')
     tar xzf boost_${boostVersion2}.tar.gz
     tar xzf mysql-${mysql57_ver}.tar.gz
+    # MySQL 5.7's old CMake policies and signal typedef are incompatible with
+    # CMake 4 and current POSIX signal prototypes.
+    cmake_major_version=$(cmake --version | awk 'NR == 1 { split($3, version, "."); print version[1] }')
+    if [[ "${cmake_major_version}" =~ ^[0-9]+$ ]] && [ "${cmake_major_version}" -ge 4 ]; then
+      patch --batch -p1 -d "mysql-${mysql57_ver}" < mysql-5.7-cmake4.patch || {
+        echo "${CFAILURE}MySQL 5.7 CMake 4 compatibility patch failed! ${CEND}"
+        return 1
+      }
+      cmake_policy_args=(-DCMAKE_POLICY_VERSION_MINIMUM=3.5)
+    fi
     pushd mysql-${mysql57_ver}
     cmake . -DCMAKE_INSTALL_PREFIX=${mysql_install_dir} \
+    "${cmake_policy_args[@]}" \
     -DMYSQL_DATADIR=${mysql_data_dir} \
     -DDOWNLOAD_BOOST=1 \
     -DWITH_BOOST=../boost_${boostVersion2} \
