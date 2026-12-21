@@ -134,9 +134,13 @@ checkDownload() {
         # Percona 8.4 LTS
         if [ "${dbinstallmethod}" == '1' ]; then
           echo "Download Percona 8.4 binary package..."
-          FILE_NAME=Percona-Server-${percona84_ver}-Linux.x86_64.glibc2.28-minimal.tar.gz
+          FILE_NAME=Percona-Server-${percona84_ver}-Linux.x86_64.glibc${percona84_glibc}-minimal.tar.gz
           if [ "${OUTIP_STATE}"x == "China"x ]; then
-            DOWN_ADDR_PERCONA=${mirror_link}/oneinstack/src
+            if [ "${percona84_glibc}" == "2.35" ]; then
+              DOWN_ADDR_PERCONA=https://downloads.percona.com/downloads/Percona-Server-8.4/Percona-Server-${percona84_ver}/binary/tarball
+            else
+              DOWN_ADDR_PERCONA=${mirror_link}/oneinstack/src
+            fi
           else
             DOWN_ADDR_PERCONA=https://downloads.percona.com/downloads/Percona-Server-8.4/Percona-Server-${percona84_ver}/binary/tarball
           fi
@@ -151,15 +155,21 @@ checkDownload() {
         fi
         # start download
         src_url=${DOWN_ADDR_PERCONA}/${FILE_NAME} && Download_src
-        src_url=${mirror_link}/oneinstack/src/${FILE_NAME}.md5sum && Download_src
+        CHECKSUM_CMD=md5sum
+        CHECKSUM_FILE=${FILE_NAME}.md5sum
+        if [ "${percona84_glibc}" == "2.35" ]; then
+          CHECKSUM_CMD=sha256sum
+          CHECKSUM_FILE=${FILE_NAME}.sha256sum
+        fi
+        src_url=${DOWN_ADDR_PERCONA}/${CHECKSUM_FILE} && Download_src
         # verifying download
-        PERCONA_TAR_MD5=$(awk '{print $1}' ${FILE_NAME}.md5sum)
-        [ -z "${PERCONA_TAR_MD5}" ] && PERCONA_TAR_MD5=$(curl -s ${mirror_link}/oneinstack/src/${FILE_NAME}.md5sum | grep ${FILE_NAME} | awk '{print $1}')
+        PERCONA_TAR_CHECKSUM=$(awk '{print $1}' "${CHECKSUM_FILE}")
+        [ -z "${PERCONA_TAR_CHECKSUM}" ] && PERCONA_TAR_CHECKSUM=$(curl -fsSL "${DOWN_ADDR_PERCONA}/${CHECKSUM_FILE}" | awk 'NR==1 {print $1}')
         tryDlCount=0
-        while [ "${md5sum_flag}" == 'y' ] && [ "$(md5sum ${FILE_NAME} | awk '{print $1}')" != "${PERCONA_TAR_MD5}" ]; do
+        while [ "${md5sum_flag}" == 'y' ] && [ "$("${CHECKSUM_CMD}" "${FILE_NAME}" | awk '{print $1}')" != "${PERCONA_TAR_CHECKSUM}" ]; do
           wget -c --no-check-certificate ${DOWN_ADDR_PERCONA}/${FILE_NAME}; sleep 1
           let "tryDlCount++"
-          [ "$(md5sum ${FILE_NAME} | awk '{print $1}')" == "${PERCONA_TAR_MD5}" -o "${tryDlCount}" == '6' ] && break || continue
+          [ "$("${CHECKSUM_CMD}" "${FILE_NAME}" | awk '{print $1}')" == "${PERCONA_TAR_CHECKSUM}" -o "${tryDlCount}" == '6' ] && break || continue
         done
         if [ "${tryDlCount}" == '6' ]; then
           echo "${CFAILURE}${FILE_NAME} download failed, Please contact the author! ${CEND}"

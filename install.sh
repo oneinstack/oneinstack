@@ -1406,6 +1406,8 @@ case "${db_option}" in
   16)
     . include/percona-8.4.sh
     Install_Percona84 2>&1 | tee -a ${oneinstack_dir}/install.log
+    percona84_status=${PIPESTATUS[0]}
+    [ "${percona84_status}" -ne 0 ] && exit "${percona84_status}"
     ;;
   9)
     . include/percona-8.0.sh
@@ -1836,6 +1838,10 @@ fi
 [ -d "${db_install_dir}/support-files" ] && [ -z "`ps -ef 2>/dev/null | grep mysqld_safe | grep -v grep`" ] && { command -v service >/dev/null 2>&1 && service mysqld start || /etc/init.d/mysqld start; }
 if [ "${db_option}" == "0" ] && ! Wait_MySQL84 "${dbrootpwd}"; then
   echo "${CFAILURE}MySQL did not become ready after startup. Check ${mysql_data_dir}/mysql-error.log. ${CEND}"
+  exit 1
+fi
+if [ "${db_option}" == "16" ] && ! Wait_Percona84 "${dbrootpwd}"; then
+  echo "${CFAILURE}Percona did not become ready after startup. Check ${percona_data_dir}/mysql-error.log. ${CEND}"
   exit 1
 fi
 
