@@ -134,8 +134,8 @@ checkDownload() {
         # Percona 8.4 LTS
         if [ "${dbinstallmethod}" == '1' ]; then
           echo "Download Percona 8.4 binary package..."
-          FILE_NAME=Percona-Server-${percona84_ver}-Linux.x86_64.glibc2.28-minimal.tar.gz
-          if [ "${OUTIP_STATE}"x == "China"x ]; then
+          FILE_NAME=Percona-Server-${percona84_ver}-Linux.x86_64.glibc${percona84_glibc:-2.28}-minimal.tar.gz
+          if [ "${OUTIP_STATE}"x == "China"x ] && [ "${percona84_glibc:-2.28}" == "2.28" ]; then
             DOWN_ADDR_PERCONA=${mirror_link}/oneinstack/src
           else
             DOWN_ADDR_PERCONA=https://downloads.percona.com/downloads/Percona-Server-8.4/Percona-Server-${percona84_ver}/binary/tarball
@@ -151,15 +151,34 @@ checkDownload() {
         fi
         # start download
         src_url=${DOWN_ADDR_PERCONA}/${FILE_NAME} && Download_src
-        src_url=${mirror_link}/oneinstack/src/${FILE_NAME}.md5sum && Download_src
+        # Percona official downloads publish .sha256sum files (not .md5sum),
+        # while the OneinStack mirror hosts .md5sum files for legacy/source tarballs.
+        if [[ "${DOWN_ADDR_PERCONA}" == *"downloads.percona.com"* ]]; then
+          CHECKSUM_CMD=sha256sum
+          CHECKSUM_FILE=${FILE_NAME}.sha256sum
+          CHECKSUM_REGEX='^[0-9a-fA-F]{64}$'
+        else
+          CHECKSUM_CMD=md5sum
+          CHECKSUM_FILE=${FILE_NAME}.md5sum
+          CHECKSUM_REGEX='^[0-9a-fA-F]{32}$'
+        fi
+        src_url=${DOWN_ADDR_PERCONA}/${CHECKSUM_FILE} && Download_src
         # verifying download
-        PERCONA_TAR_MD5=$(awk '{print $1}' ${FILE_NAME}.md5sum)
-        [ -z "${PERCONA_TAR_MD5}" ] && PERCONA_TAR_MD5=$(curl -s ${mirror_link}/oneinstack/src/${FILE_NAME}.md5sum | grep ${FILE_NAME} | awk '{print $1}')
+        PERCONA_TAR_CHECKSUM=$(awk -v f="${FILE_NAME}" '$2 == f || $2 == "*" f {found=$1; exit} NR == 1 {first=$1} END {print (found ? found : first)}' "${CHECKSUM_FILE}" 2>/dev/null | tr 'A-F' 'a-f')
+        [[ "${PERCONA_TAR_CHECKSUM}" =~ ${CHECKSUM_REGEX} ]] || PERCONA_TAR_CHECKSUM=""
+        if [ -z "${PERCONA_TAR_CHECKSUM}" ]; then
+          PERCONA_TAR_CHECKSUM=$(curl -fsSL "${DOWN_ADDR_PERCONA}/${CHECKSUM_FILE}" 2>/dev/null | awk -v f="${FILE_NAME}" '$2 == f || $2 == "*" f {found=$1; exit} NR == 1 {first=$1} END {print (found ? found : first)}' | tr 'A-F' 'a-f')
+          [[ "${PERCONA_TAR_CHECKSUM}" =~ ${CHECKSUM_REGEX} ]] || PERCONA_TAR_CHECKSUM=""
+        fi
+        if [ "${md5sum_flag}" == 'y' ] && [ -z "${PERCONA_TAR_CHECKSUM}" ]; then
+          echo "${CFAILURE}${FILE_NAME} checksum verification failed, Please contact the author! ${CEND}"
+          kill -9 $$; exit 1;
+        fi
         tryDlCount=0
-        while [ "${md5sum_flag}" == 'y' ] && [ "$(md5sum ${FILE_NAME} | awk '{print $1}')" != "${PERCONA_TAR_MD5}" ]; do
-          wget -c --no-check-certificate ${DOWN_ADDR_PERCONA}/${FILE_NAME}; sleep 1
+        while [ "${md5sum_flag}" == 'y' ] && [ "$("${CHECKSUM_CMD}" "${FILE_NAME}" | awk '{print $1}' | tr 'A-F' 'a-f')" != "${PERCONA_TAR_CHECKSUM}" ]; do
+          wget -c --no-check-certificate "${DOWN_ADDR_PERCONA}/${FILE_NAME}"; sleep 1
           let "tryDlCount++"
-          [ "$(md5sum ${FILE_NAME} | awk '{print $1}')" == "${PERCONA_TAR_MD5}" -o "${tryDlCount}" == '6' ] && break || continue
+          [ "$("${CHECKSUM_CMD}" "${FILE_NAME}" | awk '{print $1}' | tr 'A-F' 'a-f')" == "${PERCONA_TAR_CHECKSUM}" -o "${tryDlCount}" == '6' ] && break || continue
         done
         if [ "${tryDlCount}" == '6' ]; then
           echo "${CFAILURE}${FILE_NAME} download failed, Please contact the author! ${CEND}"
@@ -291,6 +310,7 @@ checkDownload() {
         elif [ "${dbinstallmethod}" == '2' ]; then
           echo "Download MySQL 5.7 source package..."
           FILE_NAME=mysql-${mysql57_ver}.tar.gz
+          src_url=${mirror_link}/oneinstack/src/mysql-5.7-cmake4.patch && Download_src
         fi
         # start download
         src_url=${DOWN_ADDR_MYSQL}/${FILE_NAME} && Download_src

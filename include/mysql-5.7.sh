@@ -8,7 +8,42 @@
 #       https://oneinstack.com
 #       https://github.com/oneinstack/oneinstack
 
+Wait_MySQL57() {
+  local password="${1:-}"
+  local mysqladmin_args=(--no-defaults --protocol=socket --socket=/tmp/mysql.sock -uroot)
+  local i
+
+  for ((i=1; i<=60; i++)); do
+    if [ -n "${password}" ]; then
+      if MYSQL_PWD="${password}" "${mysql_install_dir}/bin/mysqladmin" "${mysqladmin_args[@]}" ping >/dev/null 2>&1; then
+        return 0
+      fi
+    else
+      if "${mysql_install_dir}/bin/mysqladmin" "${mysqladmin_args[@]}" ping >/dev/null 2>&1; then
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+MySQL57_Fail() {
+  local message="$1"
+  echo "${CFAILURE}${message} ${CEND}"
+  if [ -x /etc/init.d/mysqld ]; then
+    if command -v service >/dev/null 2>&1; then
+      service mysqld stop >/dev/null 2>&1 || /etc/init.d/mysqld stop >/dev/null 2>&1 || true
+    else
+      /etc/init.d/mysqld stop >/dev/null 2>&1 || true
+    fi
+  fi
+  return 1
+}
+
 Install_MySQL57() {
+  local cmake_major_version=""
+  local -a cmake_policy_args=()
   pushd ${oneinstack_dir}/src > /dev/null
   id -u mysql >/dev/null 2>&1
   [ $? -ne 0 ] && useradd -M -s /sbin/nologin mysql
@@ -25,8 +60,26 @@ Install_MySQL57() {
     boostVersion2=$(echo ${boost_oldver} | awk -F. '{print $1"_"$2"_"$3}')
     tar xzf boost_${boostVersion2}.tar.gz
     tar xzf mysql-${mysql57_ver}.tar.gz
+    # MySQL 5.7 uses legacy CMake policies removed in CMake 4.0 and an unprototyped
+    # sig_return typedef incompatible with modern POSIX signal headers.
+    cmake_major_version=$(cmake --version 2>/dev/null | awk 'NR == 1 { split($3, version, "."); print version[1] }')
+    if [[ "${cmake_major_version}" =~ ^[0-9]+$ ]] && [ "${cmake_major_version}" -ge 4 ]; then
+      if [ ! -f mysql-5.7-cmake4.patch ]; then
+        echo "${CFAILURE}MySQL 5.7 CMake 4 compatibility patch (mysql-5.7-cmake4.patch) not found! ${CEND}"
+        popd > /dev/null
+        return 1
+      fi
+      command -v patch >/dev/null 2>&1 || ${PM} -y install patch
+      patch -t -N -p1 -d "mysql-${mysql57_ver}" < mysql-5.7-cmake4.patch || {
+        echo "${CFAILURE}MySQL 5.7 CMake 4 compatibility patch failed! ${CEND}"
+        popd > /dev/null
+        return 1
+      }
+      cmake_policy_args=(-DCMAKE_POLICY_VERSION_MINIMUM=3.5)
+    fi
     pushd mysql-${mysql57_ver}
     cmake . -DCMAKE_INSTALL_PREFIX=${mysql_install_dir} \
+    "${cmake_policy_args[@]}" \
     -DMYSQL_DATADIR=${mysql_data_dir} \
     -DDOWNLOAD_BOOST=1 \
     -DWITH_BOOST=../boost_${boostVersion2} \
@@ -199,18 +252,47 @@ EOF
   fi
 
   ${mysql_install_dir}/bin/mysqld --initialize-insecure --user=mysql --basedir=${mysql_install_dir} --datadir=${mysql_data_dir}
+  if [ $? -ne 0 ]; then
+    echo "${CFAILURE}MySQL initialize failed! Check missing shared libraries: ldd ${mysql_install_dir}/bin/mysqld | grep 'not found' ${CEND}"
+    return 1
+  fi
 
   [ "${Wsl}" == true ] && chmod 600 /etc/my.cnf
   chown mysql:mysql -R ${mysql_data_dir}
   [ -d "/etc/mysql" ] && /bin/mv /etc/mysql{,_bk}
   command -v service >/dev/null 2>&1 && service mysqld start || /etc/init.d/mysqld start
+  if ! Wait_MySQL57; then
+    MySQL57_Fail "MySQL did not become ready within 60 seconds. Check ${mysql_data_dir}/mysql-error.log."
+    return 1
+  fi
   [ -z "$(grep ^'export PATH=' /etc/profile)" ] && echo "export PATH=${mysql_install_dir}/bin:\$PATH" >> /etc/profile
   [ -n "$(grep ^'export PATH=' /etc/profile)" -a -z "$(grep ${mysql_install_dir} /etc/profile)" ] && sed -i "s@^export PATH=\(.*\)@export PATH=${mysql_install_dir}/bin:\1@" /etc/profile
   . /etc/profile
 
-  ${mysql_install_dir}/bin/mysql -e "grant all privileges on *.* to root@'127.0.0.1' identified by \"${dbrootpwd}\" with grant option;"
-  ${mysql_install_dir}/bin/mysql -e "grant all privileges on *.* to root@'localhost' identified by \"${dbrootpwd}\" with grant option;"
-  ${mysql_install_dir}/bin/mysql -uroot -p${dbrootpwd} -e "reset master;"
+  if ! ${mysql_install_dir}/bin/mysql -uroot -hlocalhost -e "CREATE USER IF NOT EXISTS root@'127.0.0.1' IDENTIFIED BY \"${dbrootpwd}\";"; then
+    MySQL57_Fail "MySQL root@127.0.0.1 account creation failed. Check ${mysql_data_dir}/mysql-error.log."
+    return 1
+  fi
+  if ! ${mysql_install_dir}/bin/mysql -uroot -hlocalhost -e "GRANT ALL PRIVILEGES ON *.* TO root@'127.0.0.1' WITH GRANT OPTION;"; then
+    MySQL57_Fail "MySQL root@127.0.0.1 grants failed. Check ${mysql_data_dir}/mysql-error.log."
+    return 1
+  fi
+  if ! ${mysql_install_dir}/bin/mysql -uroot -hlocalhost -e "GRANT ALL PRIVILEGES ON *.* TO root@'localhost' WITH GRANT OPTION;"; then
+    MySQL57_Fail "MySQL root@localhost grants failed. Check ${mysql_data_dir}/mysql-error.log."
+    return 1
+  fi
+  if ! ${mysql_install_dir}/bin/mysql -uroot -hlocalhost -e "ALTER USER root@'localhost' IDENTIFIED BY \"${dbrootpwd}\";"; then
+    MySQL57_Fail "MySQL root@localhost password setup failed. Check ${mysql_data_dir}/mysql-error.log."
+    return 1
+  fi
+  if ! MYSQL_PWD="${dbrootpwd}" ${mysql_install_dir}/bin/mysql -uroot -hlocalhost -e "reset master;"; then
+    MySQL57_Fail "MySQL binary log reset failed. Check ${mysql_data_dir}/mysql-error.log."
+    return 1
+  fi
+  if ! Wait_MySQL57 "${dbrootpwd}"; then
+    MySQL57_Fail "MySQL did not accept the configured root password. Check ${mysql_data_dir}/mysql-error.log."
+    return 1
+  fi
   rm -rf /etc/ld.so.conf.d/{mysql,mariadb,percona}*.conf
   [ -e "${mysql_install_dir}/my.cnf" ] && rm -f ${mysql_install_dir}/my.cnf
   echo "${mysql_install_dir}/lib" > /etc/ld.so.conf.d/z-mysql.conf

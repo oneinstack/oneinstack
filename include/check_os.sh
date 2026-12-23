@@ -193,6 +193,14 @@ else
   mysql80_ver=${mysql80_oldver}
 fi
 
+# Percona 8.4's glibc2.28 binary links against OpenSSL 1.1, which newer
+# Debian/Ubuntu releases (glibc >= 2.35, OpenSSL 3) no longer ship.
+if [ -n "${glibc_ver}" ] && [ "$(printf '%s\n' 2.35 "${glibc_ver}" | sort -V | head -n1)" == "2.35" ]; then
+  percona84_glibc=2.35
+else
+  percona84_glibc=2.28
+fi
+
 # MongoDB 8.0 only provides distro-specific binary packages
 mongodb_distro=''
 case "${Family}" in

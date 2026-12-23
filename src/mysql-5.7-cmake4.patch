@@ -1,0 +1,67 @@
+# MySQL 5.7.44 CMake 4 & POSIX signal prototype compatibility patch
+#
+# 1. CMakeLists.txt: guard CMP0018/CMP0022/CMP0045/CMP0042 OLD policies (removed in CMake 4.0)
+#    so legacy CMake < 4.0 behavior is preserved while CMake 4.0+ configures cleanly.
+# 2. cmake/libutils.cmake: skip the broken GET_TARGET_PROPERTY(${LIB} TYPE LIBTYPE) check on
+#    CMake 4.0+ and guard GET_TARGET_PROPERTY(LIB_TYPE ...) with IF(TARGET ...) for non-targets.
+# 3. include/my_global.h: update sig_return typedef to void (*)(int) for modern POSIX headers.
+#
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index e7a898b..6662fae 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -31,6 +31,7 @@ ELSE()
+ ENDIF()
+ 
+ # We use CMAKE_SHARED_LIBRARY_<Lang>_FLAGS. See cmake --help-policy CMP0018
++IF(CMAKE_VERSION VERSION_LESS "4.0")
+ IF(CMAKE_VERSION VERSION_GREATER "2.8.8")
+   CMAKE_POLICY(SET CMP0018 OLD)
+ ENDIF()
+@@ -48,6 +49,7 @@ IF(CMAKE_VERSION VERSION_EQUAL "3.0.0" OR
+  CMAKE_POLICY(SET CMP0045 OLD)
+  CMAKE_POLICY(SET CMP0042 OLD)
+ ENDIF()
++ENDIF()
+ 
+ # In CMake 3.12 and above, the
+ #
+diff --git a/cmake/libutils.cmake b/cmake/libutils.cmake
+index 863f3e2..b626cb9 100644
+--- a/cmake/libutils.cmake
++++ b/cmake/libutils.cmake
+@@ -155,7 +155,7 @@ MACRO(MERGE_LIBRARIES_SHARED)
+   
+     SET(LIBTYPE SHARED)
+     # check for non-PIC libraries
+-    IF(NOT _SKIP_PIC)
++    IF(NOT _SKIP_PIC AND CMAKE_VERSION VERSION_LESS "4.0")
+       FOREACH(LIB ${LIBS})
+         GET_TARGET_PROPERTY(${LIB} TYPE LIBTYPE)
+         IF(LIBTYPE STREQUAL "STATIC_LIBRARY")
+@@ -253,7 +253,11 @@ MACRO(MERGE_CONVENIENCE_LIBRARIES)
+   SET(OSLIBS)
+   SET(MYLIBS)
+   FOREACH(LIB ${LIBS})
+-    GET_TARGET_PROPERTY(LIB_TYPE ${LIB} TYPE)
++    IF(TARGET "${LIB}")
++      GET_TARGET_PROPERTY(LIB_TYPE "${LIB}" TYPE)
++    ELSE()
++      SET(LIB_TYPE "LIB_TYPE-NOTFOUND")
++    ENDIF()
+     IF(LIB_TYPE STREQUAL "STATIC_LIBRARY")
+       LIST(FIND KNOWN_CONVENIENCE_LIBRARIES ${LIB} FOUNDIT)
+       IF(FOUNDIT LESS 0)
+diff --git a/include/my_global.h b/include/my_global.h
+index 752e247..b763e96 100644
+--- a/include/my_global.h
++++ b/include/my_global.h
+@@ -213,7 +213,7 @@ typedef int	my_socket;	/* File descriptor for sockets */
+ #define INVALID_SOCKET -1
+ #endif
+ C_MODE_START
+-typedef void	(*sig_return)();/* Returns type from signal */
++typedef void	(*sig_return)(int);/* Returns type from signal */
+ C_MODE_END
+ #if defined(__GNUC__)
+ typedef char	pchar;		/* Mixed prototypes can take char */

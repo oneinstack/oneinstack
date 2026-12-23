@@ -92,6 +92,8 @@ Download_src() {
     urls+=("https://github.com/php/php-src/commit/1d7dec178a094e6e75b229ce22754045f8c6070a.patch")
   elif [ "${filename}" == "php-8.1-CVE-2026-1217.patch" ]; then
     urls+=("https://raw.githubusercontent.com/oneinstack/oneinstack/main/src/php-8.1-CVE-2026-1217.patch")
+  elif [ "${filename}" == "mysql-5.7-cmake4.patch" ]; then
+    urls+=("https://raw.githubusercontent.com/oneinstack/oneinstack/main/src/mysql-5.7-cmake4.patch")
   elif [[ "${filename}" =~ ^openssl-([0-9]+\.[0-9]+\.[0-9]+[a-z]?)\.tar\.gz$ ]]; then
     if [[ "${BASH_REMATCH[1]}" =~ ^[3-9]\. ]]; then
       urls+=("https://github.com/openssl/openssl/releases/download/openssl-${BASH_REMATCH[1]}/${filename}")
