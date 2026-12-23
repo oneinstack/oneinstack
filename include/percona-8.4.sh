@@ -8,7 +8,41 @@
 #       https://oneinstack.com
 #       https://github.com/oneinstack/oneinstack
 
+Wait_Percona84() {
+  local password="${1:-}"
+  local mysqladmin_args=(--no-defaults --protocol=socket --socket=/tmp/mysql.sock -uroot)
+  local i
+
+  for ((i=1; i<=60; i++)); do
+    if [ -n "${password}" ]; then
+      if MYSQL_PWD="${password}" "${percona_install_dir}/bin/mysqladmin" "${mysqladmin_args[@]}" ping >/dev/null 2>&1; then
+        return 0
+      fi
+    else
+      if "${percona_install_dir}/bin/mysqladmin" "${mysqladmin_args[@]}" ping >/dev/null 2>&1; then
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+Percona84_Fail() {
+  local message="$1"
+  echo "${CFAILURE}${message} ${CEND}"
+  if [ -x /etc/init.d/mysqld ]; then
+    if command -v service >/dev/null 2>&1; then
+      service mysqld stop >/dev/null 2>&1 || /etc/init.d/mysqld stop >/dev/null 2>&1 || true
+    else
+      /etc/init.d/mysqld stop >/dev/null 2>&1 || true
+    fi
+  fi
+  return 1
+}
+
 Install_Percona84() {
+  local percona_package="Percona-Server-${percona84_ver}-Linux.x86_64.glibc${percona84_glibc:-2.28}-minimal"
   pushd ${oneinstack_dir}/src > /dev/null
   id -u mysql >/dev/null 2>&1
   [ $? -ne 0 ] && useradd -M -s /sbin/nologin mysql
@@ -17,9 +51,9 @@ Install_Percona84() {
   mkdir -p ${percona_data_dir};chown mysql:mysql -R ${percona_data_dir}
 
   if [ "${dbinstallmethod}" == "1" ]; then
-    tar xzf ./Percona-Server-${percona84_ver}-Linux.x86_64.glibc2.28-minimal.tar.gz
-    mv Percona-Server-${percona84_ver}-Linux.x86_64.glibc2.28-minimal/* ${percona_install_dir}
-    sed -i "s@/usr/local/Percona-Server-${percona84_ver}-Linux.x86_64.glibc2.28-minimal@${percona_install_dir}@g" ${percona_install_dir}/bin/mysqld_safe
+    tar xzf "./${percona_package}.tar.gz"
+    mv "${percona_package}"/* ${percona_install_dir}
+    sed -i "s@/usr/local/${percona_package}@${percona_install_dir}@g" ${percona_install_dir}/bin/mysqld_safe
   elif [ "${dbinstallmethod}" == "2" ]; then
     boostVersion2=$(echo ${boost_percona_ver} | awk -F. '{print $1"_"$2"_"$3}')
     tar xzf boost_${boostVersion2}.tar.gz
@@ -51,7 +85,7 @@ Install_Percona84() {
     sed -i "s+^dbrootpwd.*+dbrootpwd='${dbrootpwd}'+" ../options.conf
     echo "${CSUCCESS}Percona installed successfully! ${CEND}"
     if [ "${dbinstallmethod}" == "1" ]; then
-      rm -rf Percona-Server-${percona84_ver}-Linux.x86_64.glibc2.28-minimal
+      rm -rf "${percona_package}"
     elif [ "${dbinstallmethod}" == "2" ]; then
       rm -rf percona-server-${percona84_ver} boost_${boostVersion2}
     fi
@@ -193,20 +227,47 @@ EOF
   fi
 
   ${percona_install_dir}/bin/mysqld --initialize-insecure --user=mysql --basedir=${percona_install_dir} --datadir=${percona_data_dir}
+  if [ $? -ne 0 ]; then
+    echo "${CFAILURE}Percona initialize failed! Check missing shared libraries: ldd ${percona_install_dir}/bin/mysqld | grep 'not found' ${CEND}"
+    return 1
+  fi
 
   [ "${Wsl}" == true ] && chmod 600 /etc/my.cnf
   chown mysql:mysql -R ${percona_data_dir}
   [ -d "/etc/mysql" ] && /bin/mv /etc/mysql{,_bk}
   command -v service >/dev/null 2>&1 && service mysqld start || /etc/init.d/mysqld start
+  if ! Wait_Percona84; then
+    Percona84_Fail "Percona did not become ready within 60 seconds. Check ${percona_data_dir}/mysql-error.log."
+    return 1
+  fi
   [ -z "$(grep ^'export PATH=' /etc/profile)" ] && echo "export PATH=${percona_install_dir}/bin:\$PATH" >> /etc/profile
   [ -n "$(grep ^'export PATH=' /etc/profile)" -a -z "$(grep ${percona_install_dir} /etc/profile)" ] && sed -i "s@^export PATH=\(.*\)@export PATH=${percona_install_dir}/bin:\1@" /etc/profile
   . /etc/profile
 
-  ${percona_install_dir}/bin/mysql -uroot -hlocalhost -e "create user root@'127.0.0.1' identified by \"${dbrootpwd}\";"
-  ${percona_install_dir}/bin/mysql -uroot -hlocalhost -e "grant all privileges on *.* to root@'127.0.0.1' with grant option;"
-  ${percona_install_dir}/bin/mysql -uroot -hlocalhost -e "grant all privileges on *.* to root@'localhost' with grant option;"
-  ${percona_install_dir}/bin/mysql -uroot -hlocalhost -e "alter user root@'localhost' identified by \"${dbrootpwd}\";"
-  ${percona_install_dir}/bin/mysql -uroot -p${dbrootpwd} -e "reset binary logs and gtids;"
+  if ! ${percona_install_dir}/bin/mysql -uroot -hlocalhost -e "create user root@'127.0.0.1' identified by \"${dbrootpwd}\";"; then
+    Percona84_Fail "Percona root account creation failed. Check ${percona_data_dir}/mysql-error.log."
+    return 1
+  fi
+  if ! ${percona_install_dir}/bin/mysql -uroot -hlocalhost -e "grant all privileges on *.* to root@'127.0.0.1' with grant option;"; then
+    Percona84_Fail "Percona root@127.0.0.1 grants failed. Check ${percona_data_dir}/mysql-error.log."
+    return 1
+  fi
+  if ! ${percona_install_dir}/bin/mysql -uroot -hlocalhost -e "grant all privileges on *.* to root@'localhost' with grant option;"; then
+    Percona84_Fail "Percona root@localhost grants failed. Check ${percona_data_dir}/mysql-error.log."
+    return 1
+  fi
+  if ! ${percona_install_dir}/bin/mysql -uroot -hlocalhost -e "alter user root@'localhost' identified by \"${dbrootpwd}\";"; then
+    Percona84_Fail "Percona root password setup failed. Check ${percona_data_dir}/mysql-error.log."
+    return 1
+  fi
+  if ! MYSQL_PWD="${dbrootpwd}" ${percona_install_dir}/bin/mysql -uroot -hlocalhost -e "reset binary logs and gtids;"; then
+    Percona84_Fail "Percona binary log reset failed. Check ${percona_data_dir}/mysql-error.log."
+    return 1
+  fi
+  if ! Wait_Percona84 "${dbrootpwd}"; then
+    Percona84_Fail "Percona did not accept the configured root password. Check ${percona_data_dir}/mysql-error.log."
+    return 1
+  fi
   rm -rf /etc/ld.so.conf.d/{mysql,mariadb,percona}*.conf
   [ -e "${percona_install_dir}/my.cnf" ] && rm -f ${percona_install_dir}/my.cnf
   echo "${percona_install_dir}/lib" > /etc/ld.so.conf.d/z-percona.conf

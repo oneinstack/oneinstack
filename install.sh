@@ -1374,6 +1374,8 @@ case "${db_option}" in
   2)
     . include/mysql-5.7.sh
     Install_MySQL57 2>&1 | tee -a ${oneinstack_dir}/install.log
+    mysql57_status=${PIPESTATUS[0]}
+    [ "${mysql57_status}" -ne 0 ] && exit "${mysql57_status}"
     ;;
   3)
     . include/mysql-5.6.sh
@@ -1406,6 +1408,8 @@ case "${db_option}" in
   16)
     . include/percona-8.4.sh
     Install_Percona84 2>&1 | tee -a ${oneinstack_dir}/install.log
+    percona84_status=${PIPESTATUS[0]}
+    [ "${percona84_status}" -ne 0 ] && exit "${percona84_status}"
     ;;
   9)
     . include/percona-8.0.sh
@@ -1835,6 +1839,14 @@ fi
 [ -d "/etc/mysql" ] && /bin/mv /etc/mysql{,_bk}
 [ -d "${db_install_dir}/support-files" ] && [ -z "`ps -ef 2>/dev/null | grep mysqld_safe | grep -v grep`" ] && { command -v service >/dev/null 2>&1 && service mysqld start || /etc/init.d/mysqld start; }
 if [ "${db_option}" == "0" ] && ! Wait_MySQL84 "${dbrootpwd}"; then
+  echo "${CFAILURE}MySQL did not become ready after startup. Check ${mysql_data_dir}/mysql-error.log. ${CEND}"
+  exit 1
+fi
+if [ "${db_option}" == "16" ] && declare -F Wait_Percona84 >/dev/null 2>&1 && ! Wait_Percona84 "${dbrootpwd}"; then
+  echo "${CFAILURE}Percona did not become ready after startup. Check ${percona_data_dir}/mysql-error.log. ${CEND}"
+  exit 1
+fi
+if [ "${db_option}" == "2" ] && declare -F Wait_MySQL57 >/dev/null 2>&1 && ! Wait_MySQL57 "${dbrootpwd}"; then
   echo "${CFAILURE}MySQL did not become ready after startup. Check ${mysql_data_dir}/mysql-error.log. ${CEND}"
   exit 1
 fi

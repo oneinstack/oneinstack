@@ -77,7 +77,7 @@ Upgrade_DB() {
           perconaVerStr1=${NEW_db_ver}
         fi
         if [[ "`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`" =~ ^8.4$ ]]; then
-           DB_filename=Percona-Server-${perconaVerStr1}-Linux.${DB_arch}.glibc2.28-minimal
+           DB_filename=Percona-Server-${perconaVerStr1}-Linux.${DB_arch}.glibc${percona84_glibc:-2.28}-minimal
         elif [[ "`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`" =~ ^8.0$ ]]; then
            DB_filename=Percona-Server-${perconaVerStr1}-Linux.${DB_arch}.glibc2.28
         elif [[ "`echo ${NEW_db_ver} | awk -F. '{print $1"."$2}'`" =~ ^5.7$ ]]; then
