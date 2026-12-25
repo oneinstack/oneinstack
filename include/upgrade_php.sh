@@ -11,10 +11,9 @@
 # Apache can proxy to FPM or load mod_php. Use the installed PHP build,
 # even when an unrelated httpd binary is present.
 PHP_Source_Service() {
-  local options arg fpm=no apxs=no
+  local arg fpm=no apxs=no
   local -a args
-  options=$("${php_install_dir}/bin/php-config" --configure-options) || return 1
-  read -r -a args <<< "$options"
+  read -r -a args <<< "$1"
   for arg in "${args[@]}"; do
     arg=${arg#\'}
     arg=${arg%\'}
@@ -43,10 +42,83 @@ PHP_Upgrade_Service() {
   fi
 }
 
-Upgrade_PHP() {
-  pushd ${oneinstack_dir}/src > /dev/null
+PHP_Upgrade_Configure() {
+  local options="$1" arg managed=/usr/local/oneinstack/icu intl=no custom_icu=no
+  local -a args=()
+  # php-config prints unquoted options. Never execute them as a shell script.
+  local -a saved build_env=()
+  local key= value= managed_ld=no
+  read -r -a saved <<< "$options"
+  for arg in "${saved[@]}"; do
+    arg=${arg#\'}
+    arg=${arg%\'}
+    # php-config strips quotes, so collect flag values until the next option
+    # or assignment. Only restore known compiler variables, never eval them.
+    case "$arg" in
+      --*|[a-zA-Z_]*=*)
+        if [ -n "$key" ] && [ -n "$value" ]; then
+          build_env+=("$key=$value")
+        fi
+        key= value= managed_ld=no
+        ;;
+    esac
+    case "$arg" in
+      PKG_CONFIG_PATH=*|CFLAGS=*|CXXFLAGS=*|CPPFLAGS=*|LDFLAGS=*|LIBS=*)
+        key=${arg%%=*}
+        arg=${arg#*=}
+        ;;
+    esac
+    if [ -n "$key" ]; then
+      # Remove only the generated ICU paths, keeping other user flags.
+      case "$NEW_php_ver:$key:$arg" in
+        5.6.*:LDFLAGS:-L"$managed"/*) managed_ld=yes; continue ;;
+        5.6.*:LDFLAGS:-Wl,--disable-new-dtags) [ "$managed_ld" = no ] || continue ;;
+        5.6.*:CPPFLAGS:-I"$managed"/*|5.6.*:LDFLAGS:-Wl,-rpath,"$managed"/*) continue ;;
+      esac
+      value="${value:+$value }$arg"
+      continue
+    fi
+    case "$arg" in
+      # Autoconf also records the build environment after the options.
+      # Recreate OneinStack ICU flags from the current version instead.
+      --with-icu-dir="$managed"/*) [[ "$NEW_php_ver" == 5.6.* ]] && continue ;;
+      --enable-intl|--enable-intl=yes|--enable-intl=shared) intl=yes ;;
+      --disable-intl|--enable-intl=no) intl=no ;;
+      --with-icu-dir=*) custom_icu=yes ;;
+      --*) ;;
+      *) echo "Unsupported PHP configure option format" >&2; return 1 ;;
+    esac
+    args+=("$arg")
+  done
+  [ "${#args[@]}" -gt 0 ] || return 1
+  if [[ "$NEW_php_ver" == 5.6.* ]] && [ "$intl" = yes ] && [ "$custom_icu" = no ]; then
+    PHP_Prepare_ICU 56 || return 1
+  fi
+  if [ -n "$key" ] && [ -n "$value" ]; then
+    build_env+=("$key=$value")
+  fi
+  for arg in ${build_env[@]+"${build_env[@]}"}; do
+    local -x "$arg" || return 1
+  done
+  if [[ "$NEW_php_ver" == 5.6.* ]]; then
+    PHP56_Configure "${args[@]}"
+  else
+    ./configure "${args[@]}"
+  fi
+}
+
+# Download_src uses the archive cache in src. Apply only to the fresh tree.
+PHP_Upgrade_Patch() {
+  command -v patch >/dev/null 2>&1 || "${PM}" -y install patch || return 1
+  local src_url="${mirror_link}/oneinstack/src/$2"
+  Download_src no_kill && [ -s "$2" ] && patch --batch --forward -d "$source_dir" "$1" < "$2"
+}
+
+Upgrade_PHP() (
+  pushd "${oneinstack_dir}/src" > /dev/null || return 1
   [ ! -e "${php_install_dir}" ] && echo "${CWARNING}PHP is not installed on your system! ${CEND}" && exit 1
-  OLD_php_ver=`${php_install_dir}/bin/php-config --version`
+  OLD_php_ver=$("${php_install_dir}/bin/php-config" --version) || return 1
+  [[ "$OLD_php_ver" =~ ^[0-9]+\.[0-9]+\. ]] || return 1
 
   # Handle DNF or APT-managed PHP installations via system package manager
   if [ -f "${php_install_dir}/.install_method" ]; then
@@ -125,15 +197,17 @@ Upgrade_PHP() {
     fi
   fi
 
-  local php_service
-  if ! php_service=$(PHP_Source_Service); then
+  local php_service configure_options
+  if ! configure_options=$("${php_install_dir}/bin/php-config" --configure-options) ||
+     ! php_service=$(PHP_Source_Service "$configure_options"); then
     echo "Cannot determine PHP-FPM or mod_php from php-config --configure-options. Upgrade cancelled." >&2
     popd > /dev/null
     return 1
   fi
 
   php_branch_ver=$(echo ${OLD_php_ver%.*} | tr -d '.')
-  eval default_php_ver="\${php${php_branch_ver}_ver}"
+  local version_key="php${php_branch_ver}_ver"
+  default_php_ver=${!version_key}
   pythonCtl=python
   command -v python3 > /dev/null 2>&1 && pythonCtl=python3
   Latest_php_ver=`curl --connect-timeout 2 -m 3 -s "https://www.php.net/releases/index.php?json&version=${OLD_php_ver%.*}" | ${pythonCtl} -mjson.tool 2>/dev/null | awk '/"version"/{print $2}' | head -n 1 | sed 's/[",]//g'`
@@ -143,7 +217,7 @@ Upgrade_PHP() {
   while :; do echo
     [ "${php_flag}" != 'y' ] && read -e -p "Please input upgrade PHP Version(Default: $Latest_php_ver): " NEW_php_ver
     NEW_php_ver=${NEW_php_ver:-${Latest_php_ver}}
-    if [ "${NEW_php_ver%.*}" == "${OLD_php_ver%.*}" ]; then
+    if [[ "$NEW_php_ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+([a-zA-Z]+[0-9]*)?$ ]] && [ "${NEW_php_ver%.*}" == "${OLD_php_ver%.*}" ]; then
       [ ! -e "php-${NEW_php_ver}.tar.gz" ] && src_url=https://www.php.net/distributions/php-${NEW_php_ver}.tar.gz && Download_src
       if [ -e "php-${NEW_php_ver}.tar.gz" ]; then
         echo "Download [${CMSG}php-${NEW_php_ver}.tar.gz${CEND}] successfully! "
@@ -165,33 +239,28 @@ Upgrade_PHP() {
       echo "Press Ctrl+c to cancel or Press any key to continue..."
       char=`get_char`
     fi
-    tar xzf php-${NEW_php_ver}.tar.gz || { popd > /dev/null; return 1; }
-    command -v patch >/dev/null 2>&1 || ${PM} -y install patch
+    local build source_dir
+    build=$(mktemp -d "$PWD/.php-build.XXXXXX") || return 1
+    source_dir="$build/php-$NEW_php_ver"
+    trap 'rm -rf -- "$build"' EXIT
+    tar xzf "php-$NEW_php_ver.tar.gz" -C "$build" || return 1
+    [ -x "$source_dir/configure" ] || return 1
     if [[ "${NEW_php_ver}" =~ ^5\.[3-5]\. ]]; then
-      src_url=${mirror_link}/oneinstack/src/fpm-race-condition.patch && Download_src
-      patch -d php-${NEW_php_ver} -p0 < fpm-race-condition.patch
+      PHP_Upgrade_Patch -p0 fpm-race-condition.patch || return 1
     elif [[ "${NEW_php_ver}" =~ ^7\.3\. ]]; then
-      src_url=${mirror_link}/oneinstack/src/php-7.3-CVE-2026-1119.patch && Download_src
-      patch -d php-${NEW_php_ver} -p1 < php-7.3-CVE-2026-1119.patch
-      src_url=${mirror_link}/oneinstack/src/php-7.3-CVE-2026-1217.patch && Download_src
-      patch -d php-${NEW_php_ver} -p1 < php-7.3-CVE-2026-1217.patch
+      PHP_Upgrade_Patch -p1 php-7.3-CVE-2026-1119.patch || return 1
+      PHP_Upgrade_Patch -p1 php-7.3-CVE-2026-1217.patch || return 1
     elif [[ "${NEW_php_ver}" =~ ^7\.4\. ]]; then
-      src_url=${mirror_link}/oneinstack/src/php-7.4-CVE-2026-109618-109619.patch && Download_src
-      patch -d php-${NEW_php_ver} -p1 < php-7.4-CVE-2026-109618-109619.patch
-      src_url=${mirror_link}/oneinstack/src/php-7.4-CVE-2026-1119.patch && Download_src
-      patch -d php-${NEW_php_ver} -p1 < php-7.4-CVE-2026-1119.patch
-      src_url=${mirror_link}/oneinstack/src/php-7.4-CVE-2026-1217.patch && Download_src
-      patch -d php-${NEW_php_ver} -p1 < php-7.4-CVE-2026-1217.patch
+      PHP_Upgrade_Patch -p1 php-7.4-CVE-2026-109618-109619.patch || return 1
+      PHP_Upgrade_Patch -p1 php-7.4-CVE-2026-1119.patch || return 1
+      PHP_Upgrade_Patch -p1 php-7.4-CVE-2026-1217.patch || return 1
     elif [[ "${NEW_php_ver}" =~ ^8\.0\. ]]; then
-      src_url=${mirror_link}/oneinstack/src/php-8.0-CVE-2026-1217.patch && Download_src
-      patch -d php-${NEW_php_ver} -p1 < php-8.0-CVE-2026-1217.patch
+      PHP_Upgrade_Patch -p1 php-8.0-CVE-2026-1217.patch || return 1
     elif [[ "${NEW_php_ver}" =~ ^8\.1\. ]]; then
-      src_url=${mirror_link}/oneinstack/src/php-8.1-CVE-2026-109618-109619.patch && Download_src
-      patch -d php-${NEW_php_ver} -p1 < php-8.1-CVE-2026-109618-109619.patch
-      src_url=${mirror_link}/oneinstack/src/php-8.1-CVE-2026-1217.patch && Download_src
-      patch -d php-${NEW_php_ver} -p1 < php-8.1-CVE-2026-1217.patch
+      PHP_Upgrade_Patch -p1 php-8.1-CVE-2026-109618-109619.patch || return 1
+      PHP_Upgrade_Patch -p1 php-8.1-CVE-2026-1217.patch || return 1
     fi
-    pushd php-${NEW_php_ver} || { popd > /dev/null; return 1; }
+    cd "$source_dir" || return 1
     if [[ "${OLD_php_ver%.*}" =~ ^7.[1-4]$|^8.[0-1]$ ]] && [ -e ext/openssl/openssl.c ] && ! grep -Eqi '^#ifdef RSA_SSLV23_PADDING' ext/openssl/openssl.c; then
       sed -i '/OPENSSL_SSLV23_PADDING/i#ifdef RSA_SSLV23_PADDING' ext/openssl/openssl.c
       sed -i '/OPENSSL_SSLV23_PADDING/a#endif' ext/openssl/openssl.c
@@ -220,33 +289,31 @@ Upgrade_PHP() {
     [ -e Zend/zend_portability.h ] && sed -i 's@typedef std::max_align_t zend_max_align_t;@typedef max_align_t zend_max_align_t;@' Zend/zend_portability.h
     [ -e ext/pdo_sqlite/pdo_sqlite.c ] && sed -i 's@sqlite3_db_config(sqlite_handle, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, \([01]\), NULL)@sqlite3_enable_load_extension(sqlite_handle, \1)@g' ext/pdo_sqlite/pdo_sqlite.c
     [ -f configure ] && sed -i 's@libxml-2.0 >= 2.9.4@libxml-2.0 >= 2.9.0@g; s@zlib >= 1.2.11@zlib >= 1.2.7@g' configure
-    make clean
     export PKG_CONFIG_PATH=${openssl_install_dir}/lib/pkgconfig:${curl_install_dir}/lib/pkgconfig:${freetype_install_dir}/lib/pkgconfig:/usr/local/lib/pkgconfig:$PKG_CONFIG_PATH
     local make_cmd=make install_status=0
     if [[ "${NEW_php_ver}" == 5.6.* ]]; then
       local PHP_ISOLATED_ICU_DIR PHP_ICU_PREPARED_FOR PHP_ICU_PKG_CONFIG_PATH
-      if ! . "${oneinstack_dir}/include/php_icu.sh" ||
-         ! . "${oneinstack_dir}/include/php56_build.sh" ||
-         ! PHP56_Upgrade_Configure; then
-        popd > /dev/null
-        popd > /dev/null
-        return 1
-      fi
+      . "${oneinstack_dir}/include/php_icu.sh" || return 1
+      . "${oneinstack_dir}/include/php56_build.sh" || return 1
       make_cmd=PHP56_Make
-    else
-      ${php_install_dir}/bin/php -i |grep 'Configure Command' | awk -F'=>' '{print $2}' | bash
     fi
-    [ -f Makefile ] && sed -i 's@-Wl,-z,max-page-size=[0-9]\+@@g; s@-Wl,-zmax-page-size=[0-9]\+@@g; s@-Wl,-zcommon-page-size=[0-9]\+@@g; s@-z,max-page-size=[0-9]\+@@g' Makefile
+    if ! PHP_Upgrade_Configure "$configure_options" || [ ! -s Makefile ]; then
+      echo "PHP configure failed or did not generate Makefile" >&2
+      return 1
+    fi
+    sed -i 's@-Wl,-z,max-page-size=[0-9]\+@@g; s@-Wl,-zmax-page-size=[0-9]\+@@g; s@-Wl,-zcommon-page-size=[0-9]\+@@g; s@-z,max-page-size=[0-9]\+@@g' Makefile || return 1
     if [[ "${NEW_php_ver}" =~ ^8\.[3-6]\. ]] && [ "$php_service" = php-fpm ]; then
-      [ -f Makefile ] && sed -i 's@^EXTRA_LDFLAGS_PROGRAM =@EXTRA_LDFLAGS_PROGRAM = -XCClinker -pie @g' Makefile
+      sed -i 's@^EXTRA_LDFLAGS_PROGRAM =@EXTRA_LDFLAGS_PROGRAM = -XCClinker -pie @g' Makefile || return 1
       make EXTRA_CFLAGS="${compat_cflags} -fPIE" EXTRA_CXXFLAGS="${compat_cflags} -fPIE" ZEND_EXTRA_LIBS='-liconv' -j ${THREAD}
     else
       "$make_cmd" EXTRA_CFLAGS="${compat_cflags}" ZEND_EXTRA_LIBS='-liconv' -j ${THREAD}
-    fi || {
-      popd > /dev/null
-      popd > /dev/null
+    fi || return 1
+    local built_version
+    if ! built_version=$(./sapi/cli/php -n -r 'echo PHP_VERSION;') ||
+       [ "$built_version" != "$NEW_php_ver" ]; then
+      echo "PHP build verification failed: expected $NEW_php_ver, got ${built_version:-no version}" >&2
       return 1
-    }
+    fi
     echo "Stopping $php_service..."
     if PHP_Upgrade_Service "$php_service" stop; then
       "$make_cmd" install || install_status=$?
@@ -260,10 +327,14 @@ Upgrade_PHP() {
       echo "Failed to stop $php_service, skipping installation" >&2
       install_status=1
     fi
-    popd > /dev/null
-    [ "$install_status" -eq 0 ] || { popd > /dev/null; return "$install_status"; }
+    [ "$install_status" -eq 0 ] || return "$install_status"
+    if ! installed_version=$("${php_install_dir}/bin/php" -n -r 'echo PHP_VERSION;') ||
+       [ "$installed_version" != "$NEW_php_ver" ]; then
+      echo "Installed PHP version does not match $NEW_php_ver" >&2
+      return 1
+    fi
     echo "You have ${CMSG}successfully${CEND} upgrade from ${CWARNING}$OLD_php_ver${CEND} to ${CWARNING}${NEW_php_ver}${CEND}"
-    rm -rf php-${NEW_php_ver}
+  else
+    return 1
   fi
-  popd > /dev/null
-}
+)

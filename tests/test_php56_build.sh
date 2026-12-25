@@ -3,6 +3,8 @@
 set -eu
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 . "$repo/include/php56_build.sh"
+. "$repo/include/upgrade_php.sh"
+NEW_php_ver=5.6.40
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -38,7 +40,7 @@ PHP56_Configure --enable-intl
 grep -Fxq 'int main(void) {' configure
 grep -Fxq '#include <stdlib.h>' configure
 if grep -q rpath Makefile; then exit 1; fi
-PHP56_Upgrade_Configure
+PHP_Upgrade_Configure "$("$php_install_dir/bin/php-config" --configure-options)"
 [ "$(grep -Fc '#include <stdlib.h>' configure)" = 1 ]
 grep -Fxq -- '-O2 -march=native' flags
 grep -Fxq -- "-I$work/icu/include -DTEST=1" flags
@@ -54,5 +56,5 @@ make() { [ "$LD_LIBRARY_PATH" = "$work/icu/lib" ] && [ "$1" = install ]; }
 PHP56_Make install
 [ -z "${LD_LIBRARY_PATH:-}" ]
 printf '#!/bin/bash\nexit 1\n' > configure
-if PHP56_Upgrade_Configure; then exit 1; fi
+if PHP_Upgrade_Configure "$("$php_install_dir/bin/php-config" --configure-options)"; then exit 1; fi
 echo 'PHP 5.6 build checks passed.'
