@@ -99,6 +99,14 @@ Install_PHP56() {
 
   tar xzf php-${php56_ver}.tar.gz
   pushd php-${php56_ver} > /dev/null
+  # PHP 5.6's readdir_r configure probe uses implicit-int main() and exit();
+  # modern GCC rejects those declarations and incorrectly selects the legacy
+  # two-argument readdir_r implementation on current glibc.
+  sed -i '/checking for type of readdir_r/,/^_ACEOF$/ {
+    /^#include <dirent.h>$/a\
+#include <stdlib.h>
+    s/^main() {$/int main(void) {/
+  }' configure
   [ -e ext/libxml/libxml.c ] && sed -i 's/ATTRIBUTE_UNUSED/__attribute__((unused))/g' ext/libxml/libxml.c
   if [ -e ext/openssl/php_openssl.h ] && ! grep -q '^#ifndef ERR_NUM_ERRORS' ext/openssl/php_openssl.h; then
     sed -i '/struct php_openssl_errors {/i #ifndef ERR_NUM_ERRORS\n#define ERR_NUM_ERRORS 16\n#endif' ext/openssl/php_openssl.h
@@ -128,6 +136,7 @@ Install_PHP56() {
     intl_modules_options="--enable-intl --with-icu-dir=${PHP_ISOLATED_ICU_DIR}"
     php56_configure_env=(
       "PATH=${PHP_ISOLATED_ICU_DIR}/bin:${PATH}"
+      "LD_LIBRARY_PATH=${PHP_ISOLATED_ICU_DIR}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
       "PKG_CONFIG_PATH=${PHP_ISOLATED_ICU_DIR}/lib/pkgconfig:${PHP_ISOLATED_ICU_DIR}/lib64/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
       "CPPFLAGS=-I${PHP_ISOLATED_ICU_DIR}/include${CPPFLAGS:+ ${CPPFLAGS}}"
       "LDFLAGS=-L${PHP_ISOLATED_ICU_DIR}/lib -Wl,--disable-new-dtags -Wl,-rpath,${PHP_ISOLATED_ICU_DIR}/lib${LDFLAGS:+ ${LDFLAGS}}"
@@ -157,8 +166,11 @@ Install_PHP56() {
     --with-mhash --enable-pcntl --enable-sockets --with-xmlrpc --enable-ftp --with-xsl ${intl_modules_options} \
     --with-gettext --enable-zip --enable-soap --disable-debug ${php_modules_options}
   fi
-  make EXTRA_CFLAGS="${compat_cflags}" ZEND_EXTRA_LIBS='-liconv' -j ${THREAD}
-  make install
+  if [ -n "${PHP_ISOLATED_ICU_DIR:-}" ]; then
+    sed -i "s@^EXTRA_LDFLAGS_PROGRAM =@EXTRA_LDFLAGS_PROGRAM = -Wl,--disable-new-dtags -Wl,-rpath,${PHP_ISOLATED_ICU_DIR}/lib@" Makefile
+  fi
+  env ${php56_configure_env[@]+"${php56_configure_env[@]}"} make EXTRA_CFLAGS="${compat_cflags}" ZEND_EXTRA_LIBS='-liconv' -j ${THREAD}
+  env ${php56_configure_env[@]+"${php56_configure_env[@]}"} make install
 
   if [ -e "${php_install_dir}/bin/phpize" ]; then
     [ ! -e "${php_install_dir}/etc/php.d" ] && mkdir -p ${php_install_dir}/etc/php.d
