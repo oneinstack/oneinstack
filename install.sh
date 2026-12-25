@@ -1600,8 +1600,10 @@ PHP_addons() {
   # gmagick
   if [ "${pecl_gmagick}" == '1' ]; then
     . include/GraphicsMagick.sh
-    Install_GraphicsMagick 2>&1 | tee -a ${oneinstack_dir}/install.log
-    Install_pecl_gmagick 2>&1 | tee -a ${oneinstack_dir}/install.log
+    Install_GraphicsMagick 2>&1 | tee -a "${oneinstack_dir}/install.log"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
+    Install_pecl_gmagick 2>&1 | tee -a "${oneinstack_dir}/install.log"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
   fi
 
   # fileinfo
