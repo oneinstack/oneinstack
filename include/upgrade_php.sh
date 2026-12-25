@@ -109,7 +109,7 @@ Upgrade_PHP() {
       echo "Press Ctrl+c to cancel or Press any key to continue..."
       char=`get_char`
     fi
-    tar xzf php-${NEW_php_ver}.tar.gz
+    tar xzf php-${NEW_php_ver}.tar.gz || { popd > /dev/null; return 1; }
     command -v patch >/dev/null 2>&1 || ${PM} -y install patch
     if [[ "${NEW_php_ver}" =~ ^5\.[3-5]\. ]]; then
       src_url=${mirror_link}/oneinstack/src/fpm-race-condition.patch && Download_src
@@ -135,7 +135,7 @@ Upgrade_PHP() {
       src_url=${mirror_link}/oneinstack/src/php-8.1-CVE-2026-1217.patch && Download_src
       patch -d php-${NEW_php_ver} -p1 < php-8.1-CVE-2026-1217.patch
     fi
-    pushd php-${NEW_php_ver}
+    pushd php-${NEW_php_ver} || { popd > /dev/null; return 1; }
     if [[ "${OLD_php_ver%.*}" =~ ^7.[1-4]$|^8.[0-1]$ ]] && [ -e ext/openssl/openssl.c ] && ! grep -Eqi '^#ifdef RSA_SSLV23_PADDING' ext/openssl/openssl.c; then
       sed -i '/OPENSSL_SSLV23_PADDING/i#ifdef RSA_SSLV23_PADDING' ext/openssl/openssl.c
       sed -i '/OPENSSL_SSLV23_PADDING/a#endif' ext/openssl/openssl.c
@@ -166,28 +166,46 @@ Upgrade_PHP() {
     [ -f configure ] && sed -i 's@libxml-2.0 >= 2.9.4@libxml-2.0 >= 2.9.0@g; s@zlib >= 1.2.11@zlib >= 1.2.7@g' configure
     make clean
     export PKG_CONFIG_PATH=${openssl_install_dir}/lib/pkgconfig:${curl_install_dir}/lib/pkgconfig:${freetype_install_dir}/lib/pkgconfig:/usr/local/lib/pkgconfig:$PKG_CONFIG_PATH
-    ${php_install_dir}/bin/php -i |grep 'Configure Command' | awk -F'=>' '{print $2}' | bash
+    local make_cmd=make install_status=0
+    if [[ "${NEW_php_ver}" == 5.6.* ]]; then
+      local PHP_ISOLATED_ICU_DIR PHP_ICU_PREPARED_FOR PHP_ICU_PKG_CONFIG_PATH
+      if ! . "${oneinstack_dir}/include/php_icu.sh" ||
+         ! . "${oneinstack_dir}/include/php56_build.sh" ||
+         ! PHP56_Upgrade_Configure; then
+        popd > /dev/null
+        popd > /dev/null
+        return 1
+      fi
+      make_cmd=PHP56_Make
+    else
+      ${php_install_dir}/bin/php -i |grep 'Configure Command' | awk -F'=>' '{print $2}' | bash
+    fi
     [ -f Makefile ] && sed -i 's@-Wl,-z,max-page-size=[0-9]\+@@g; s@-Wl,-zmax-page-size=[0-9]\+@@g; s@-Wl,-zcommon-page-size=[0-9]\+@@g; s@-z,max-page-size=[0-9]\+@@g' Makefile
     if [[ "${NEW_php_ver}" =~ ^8\.[3-6]\. ]] && [ ! -e "${apache_install_dir}/bin/httpd" ]; then
       [ -f Makefile ] && sed -i 's@^EXTRA_LDFLAGS_PROGRAM =@EXTRA_LDFLAGS_PROGRAM = -XCClinker -pie @g' Makefile
       make EXTRA_CFLAGS="${compat_cflags} -fPIE" EXTRA_CXXFLAGS="${compat_cflags} -fPIE" ZEND_EXTRA_LIBS='-liconv' -j ${THREAD}
     else
-      make EXTRA_CFLAGS="${compat_cflags}" ZEND_EXTRA_LIBS='-liconv' -j ${THREAD}
-    fi
+      "$make_cmd" EXTRA_CFLAGS="${compat_cflags}" ZEND_EXTRA_LIBS='-liconv' -j ${THREAD}
+    fi || {
+      popd > /dev/null
+      popd > /dev/null
+      return 1
+    }
     if [ -e "${apache_install_dir}/bin/httpd" ]; then
       echo "Stoping apache..."
       systemctl stop httpd 2>/dev/null || service httpd stop
-      make install
+      "$make_cmd" install || install_status=$?
       echo "Starting apache..."
       systemctl start httpd 2>/dev/null || service httpd start
     else
       echo "Stoping php-fpm..."
       systemctl stop php-fpm 2>/dev/null || service php-fpm stop
-      make install
+      "$make_cmd" install || install_status=$?
       echo "Starting php-fpm..."
       systemctl start php-fpm 2>/dev/null || service php-fpm start
     fi
     popd > /dev/null
+    [ "$install_status" -eq 0 ] || { popd > /dev/null; return "$install_status"; }
     echo "You have ${CMSG}successfully${CEND} upgrade from ${CWARNING}$OLD_php_ver${CEND} to ${CWARNING}${NEW_php_ver}${CEND}"
     rm -rf php-${NEW_php_ver}
   fi
