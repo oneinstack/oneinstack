@@ -181,7 +181,7 @@ What Are You Doing?
           fi
           ;;
         5)
-          Upgrade_PHP
+          Upgrade_PHP || exit $?
           ;;
         6)
           Upgrade_Redis
@@ -239,7 +239,7 @@ else
   [ "${tomcat_flag}" == 'y' ] && Upgrade_Tomcat
   [ "${db_flag}" == 'y' ] && Upgrade_DB
   [ "${postgresql_flag}" == 'y' ] && Upgrade_PostgreSQL
-  [ "${php_flag}" == 'y' ] && Upgrade_PHP
+  [ "${php_flag}" == 'y' ] && { Upgrade_PHP || exit $?; }
   [ "${redis_flag}" == 'y' ] && Upgrade_Redis
   [ "${valkey_flag}" == 'y' ] && Upgrade_Valkey
   [ "${memcached_flag}" == 'y' ] && Upgrade_Memcached

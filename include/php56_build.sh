@@ -46,14 +46,40 @@ PHP56_Upgrade_Configure() {
   local -a args=()
   options=$("${php_install_dir}/bin/php-config" --configure-options) || return 1
   # php-config prints unquoted options. Never execute them as a shell script.
-  local -a saved
+  local -a saved build_env=()
+  local key= value= managed_ld=no
   read -r -a saved <<< "$options"
   for arg in "${saved[@]}"; do
+    # php-config strips quotes, so collect flag values until the next option
+    # or assignment. Only restore known compiler variables, never eval them.
+    case "$arg" in
+      --*|[a-zA-Z_]*=*)
+        if [ -n "$key" ] && [ -n "$value" ]; then
+          build_env+=("$key=$value")
+        fi
+        key= value= managed_ld=no
+        ;;
+    esac
+    case "$arg" in
+      CFLAGS=*|CXXFLAGS=*|CPPFLAGS=*|LDFLAGS=*|LIBS=*)
+        key=${arg%%=*}
+        arg=${arg#*=}
+        ;;
+    esac
+    if [ -n "$key" ]; then
+      # Remove only the generated ICU paths, keeping other user flags.
+      case "$key:$arg" in
+        LDFLAGS:-L"$managed"/*) managed_ld=yes; continue ;;
+        LDFLAGS:-Wl,--disable-new-dtags) [ "$managed_ld" = no ] || continue ;;
+        CPPFLAGS:-I"$managed"/*|LDFLAGS:-Wl,-rpath,"$managed"/*) continue ;;
+      esac
+      value="${value:+$value }$arg"
+      continue
+    fi
     case "$arg" in
       # Autoconf also records the build environment after the options.
       # Recreate OneinStack ICU flags from the current version instead.
-      --with-icu-dir="$managed"/*|LDFLAGS=-L"$managed"/*|CPPFLAGS=-I"$managed"/*) continue ;;
-      -Wl,--disable-new-dtags|-Wl,-rpath,"$managed"/*) continue ;;
+      --with-icu-dir="$managed"/*) continue ;;
       --enable-intl|--enable-intl=yes|--enable-intl=shared) intl=yes ;;
       --disable-intl|--enable-intl=no) intl=no ;;
       --with-icu-dir=*) custom_icu=yes ;;
@@ -66,5 +92,11 @@ PHP56_Upgrade_Configure() {
   if [ "$intl" = yes ] && [ "$custom_icu" = no ]; then
     PHP_Prepare_ICU 56 || return 1
   fi
+  if [ -n "$key" ] && [ -n "$value" ]; then
+    build_env+=("$key=$value")
+  fi
+  for arg in ${build_env[@]+"${build_env[@]}"}; do
+    local -x "$arg" || return 1
+  done
   PHP56_Configure "${args[@]}"
 }

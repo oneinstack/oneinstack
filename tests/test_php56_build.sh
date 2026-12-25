@@ -12,7 +12,7 @@ cat > php/bin/php-config <<'EOF'
 #!/bin/bash
 [ "$1" = --configure-options ] || exit 1
 old=/usr/local/oneinstack/icu/old
-echo "--enable-intl --enable-fpm --with-icu-dir=$old LDFLAGS=-L$old/lib -Wl,--disable-new-dtags -Wl,-rpath,$old/lib CPPFLAGS=-I$old/include"
+echo "--enable-intl --enable-fpm --with-icu-dir=$old LDFLAGS=-L$old/lib -Wl,--disable-new-dtags -Wl,-rpath,$old/lib -L/opt/custom/lib CPPFLAGS=-I$old/include -DTEST=1 CFLAGS=-O2 -march=native"
 EOF
 cat > configure <<'EOF'
 #!/bin/bash
@@ -23,6 +23,7 @@ main() {
 _ACEOF
 PROBE
 printf '%s\n' "$@" > args
+printf '%s\n' "${CFLAGS:-}" "${CPPFLAGS:-}" "${LDFLAGS:-}" > flags
 echo 'EXTRA_LDFLAGS = -shared-flag' > Makefile
 echo 'EXTRA_LDFLAGS_PROGRAM = -program-flag' >> Makefile
 EOF
@@ -39,7 +40,10 @@ grep -Fxq '#include <stdlib.h>' configure
 if grep -q rpath Makefile; then exit 1; fi
 PHP56_Upgrade_Configure
 [ "$(grep -Fc '#include <stdlib.h>' configure)" = 1 ]
-if grep -q /old args; then exit 1; fi
+grep -Fxq -- '-O2 -march=native' flags
+grep -Fxq -- "-I$work/icu/include -DTEST=1" flags
+grep -Fxq -- "-L$work/icu/lib -L/opt/custom/lib" flags
+if grep -q /old args flags; then exit 1; fi
 grep -Fxq -- --enable-fpm args
 grep -Fxq -- "--with-icu-dir=$work/icu" args
 [ "$(grep -c -- --with-icu-dir args)" = 1 ]

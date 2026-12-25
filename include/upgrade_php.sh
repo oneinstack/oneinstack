@@ -8,6 +8,17 @@
 #       https://oneinstack.com
 #       https://github.com/oneinstack/oneinstack
 
+PHP_Upgrade_Service() {
+  local name="$1" action="$2"
+  if systemctl "$action" "$name" 2>/dev/null; then
+    [ "$action" = stop ] || systemctl is-active --quiet "$name"
+  elif service "$name" "$action"; then
+    [ "$action" = stop ] || service "$name" status >/dev/null
+  else
+    return 1
+  fi
+}
+
 Upgrade_PHP() {
   pushd ${oneinstack_dir}/src > /dev/null
   [ ! -e "${php_install_dir}" ] && echo "${CWARNING}PHP is not installed on your system! ${CEND}" && exit 1
@@ -29,7 +40,7 @@ Upgrade_PHP() {
       fi
       type PHP_DNF_Build_Repo_Args >/dev/null 2>&1 || . "${oneinstack_dir}/include/php_dnf.sh"
       PHP_DNF_Build_Repo_Args
-      dnf -y ${PHP_DNF_REPO_ARGS} upgrade "${_remi_pkg}-php-*"
+      dnf -y ${PHP_DNF_REPO_ARGS} upgrade "${_remi_pkg}-php-*" || { popd > /dev/null; return 1; }
       # Refresh binary symlinks and prevent Remi's 10-opcache.ini from colliding with 02-opcache.ini
       local _remi_root="/opt/remi/${_remi_pkg}/root"
       local _remi_etc="/etc/opt/remi/${_remi_pkg}"
@@ -44,7 +55,11 @@ Upgrade_PHP() {
       systemctl stop "${_remi_pkg}-php-fpm" >/dev/null 2>&1 || true
       systemctl disable "${_remi_pkg}-php-fpm" >/dev/null 2>&1 || true
       echo "Restarting php-fpm..."
-      systemctl restart php-fpm 2>/dev/null || service php-fpm restart
+      PHP_Upgrade_Service php-fpm restart || {
+        echo "Failed to restart php-fpm" >&2
+        popd > /dev/null
+        return 1
+      }
       NEW_php_ver=`${php_install_dir}/bin/php-config --version`
       echo "You have ${CMSG}successfully${CEND} upgrade from ${CWARNING}${OLD_php_ver}${CEND} to ${CWARNING}${NEW_php_ver}${CEND}"
       popd > /dev/null
@@ -56,11 +71,15 @@ Upgrade_PHP() {
         echo "Press Ctrl+c to cancel or Press any key to upgrade via APT..."
         char=`get_char`
       fi
-      DEBIAN_FRONTEND=noninteractive apt-get -y update
+      DEBIAN_FRONTEND=noninteractive apt-get -y update || { popd > /dev/null; return 1; }
       local _installed_apt_pkgs
       _installed_apt_pkgs=$(dpkg-query -W -f='${Package}\n' "${_apt_pkg}" "${_apt_pkg}-*" 2>/dev/null | tr '\n' ' ')
       if [ -n "${_installed_apt_pkgs}" ]; then
-        DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends -y install --only-upgrade ${_installed_apt_pkgs}
+        DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends -y install --only-upgrade ${_installed_apt_pkgs} || { popd > /dev/null; return 1; }
+      else
+        echo "No installed PHP packages found for ${_apt_pkg}" >&2
+        popd > /dev/null
+        return 1
       fi
       # Prevent Debian's stock 10-opcache.ini from colliding with OneinStack's 02-opcache.ini after upgrade
       if [ -n "${_apt_ver}" ] && [ -f "${php_install_dir}/etc/php.d/02-opcache.ini" ]; then
@@ -70,7 +89,11 @@ Upgrade_PHP() {
       systemctl stop "${_apt_pkg}-fpm" >/dev/null 2>&1 || true
       systemctl disable "${_apt_pkg}-fpm" >/dev/null 2>&1 || true
       echo "Restarting php-fpm..."
-      systemctl restart php-fpm 2>/dev/null || service php-fpm restart
+      PHP_Upgrade_Service php-fpm restart || {
+        echo "Failed to restart php-fpm" >&2
+        popd > /dev/null
+        return 1
+      }
       NEW_php_ver=`${php_install_dir}/bin/php-config --version`
       echo "You have ${CMSG}successfully${CEND} upgrade from ${CWARNING}${OLD_php_ver}${CEND} to ${CWARNING}${NEW_php_ver}${CEND}"
       popd > /dev/null
@@ -95,11 +118,13 @@ Upgrade_PHP() {
         echo "Download [${CMSG}php-${NEW_php_ver}.tar.gz${CEND}] successfully! "
       else
         echo "${CWARNING}PHP version does not exist! ${CEND}"
+        popd > /dev/null
+        return 1
       fi
       break
     else
       echo "${CWARNING}input error! ${CEND}Please only input '${CMSG}${OLD_php_ver%.*}.xx${CEND}'"
-      [ "${php_flag}" == 'y' ] && exit
+      [ "${php_flag}" == 'y' ] && exit 1
     fi
   done
 
@@ -191,18 +216,20 @@ Upgrade_PHP() {
       popd > /dev/null
       return 1
     }
-    if [ -e "${apache_install_dir}/bin/httpd" ]; then
-      echo "Stoping apache..."
-      systemctl stop httpd 2>/dev/null || service httpd stop
+    local php_service=php-fpm
+    [ -e "${apache_install_dir}/bin/httpd" ] && php_service=httpd
+    echo "Stopping $php_service..."
+    if PHP_Upgrade_Service "$php_service" stop; then
       "$make_cmd" install || install_status=$?
-      echo "Starting apache..."
-      systemctl start httpd 2>/dev/null || service httpd start
+      # Try to restore service even when installation failed.
+      echo "Starting $php_service..."
+      if ! PHP_Upgrade_Service "$php_service" start; then
+        echo "Failed to start $php_service or verify it is running" >&2
+        [ "$install_status" -ne 0 ] || install_status=1
+      fi
     else
-      echo "Stoping php-fpm..."
-      systemctl stop php-fpm 2>/dev/null || service php-fpm stop
-      "$make_cmd" install || install_status=$?
-      echo "Starting php-fpm..."
-      systemctl start php-fpm 2>/dev/null || service php-fpm start
+      echo "Failed to stop $php_service, skipping installation" >&2
+      install_status=1
     fi
     popd > /dev/null
     [ "$install_status" -eq 0 ] || { popd > /dev/null; return "$install_status"; }
