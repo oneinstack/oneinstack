@@ -8,6 +8,30 @@
 #       https://oneinstack.com
 #       https://github.com/oneinstack/oneinstack
 
+# Apache can proxy to FPM or load mod_php. Use the installed PHP build,
+# even when an unrelated httpd binary is present.
+PHP_Source_Service() {
+  local options arg fpm=no apxs=no
+  local -a args
+  options=$("${php_install_dir}/bin/php-config" --configure-options) || return 1
+  read -r -a args <<< "$options"
+  for arg in "${args[@]}"; do
+    arg=${arg#\'}
+    arg=${arg%\'}
+    case "$arg" in
+      --enable-fpm|--enable-fpm=yes) fpm=yes ;;
+      --disable-fpm|--enable-fpm=no) fpm=no ;;
+      --without-apxs2|--with-apxs2=no) apxs=no ;;
+      --with-apxs2|--with-apxs2=?*) apxs=yes ;;
+    esac
+  done
+  case "$fpm:$apxs" in
+    yes:no) echo php-fpm ;;
+    no:yes) echo httpd ;;
+    *) return 1 ;;
+  esac
+}
+
 PHP_Upgrade_Service() {
   local name="$1" action="$2"
   if systemctl "$action" "$name" 2>/dev/null; then
@@ -99,6 +123,13 @@ Upgrade_PHP() {
       popd > /dev/null
       return 0
     fi
+  fi
+
+  local php_service
+  if ! php_service=$(PHP_Source_Service); then
+    echo "Cannot determine PHP-FPM or mod_php from php-config --configure-options. Upgrade cancelled." >&2
+    popd > /dev/null
+    return 1
   fi
 
   php_branch_ver=$(echo ${OLD_php_ver%.*} | tr -d '.')
@@ -206,7 +237,7 @@ Upgrade_PHP() {
       ${php_install_dir}/bin/php -i |grep 'Configure Command' | awk -F'=>' '{print $2}' | bash
     fi
     [ -f Makefile ] && sed -i 's@-Wl,-z,max-page-size=[0-9]\+@@g; s@-Wl,-zmax-page-size=[0-9]\+@@g; s@-Wl,-zcommon-page-size=[0-9]\+@@g; s@-z,max-page-size=[0-9]\+@@g' Makefile
-    if [[ "${NEW_php_ver}" =~ ^8\.[3-6]\. ]] && [ ! -e "${apache_install_dir}/bin/httpd" ]; then
+    if [[ "${NEW_php_ver}" =~ ^8\.[3-6]\. ]] && [ "$php_service" = php-fpm ]; then
       [ -f Makefile ] && sed -i 's@^EXTRA_LDFLAGS_PROGRAM =@EXTRA_LDFLAGS_PROGRAM = -XCClinker -pie @g' Makefile
       make EXTRA_CFLAGS="${compat_cflags} -fPIE" EXTRA_CXXFLAGS="${compat_cflags} -fPIE" ZEND_EXTRA_LIBS='-liconv' -j ${THREAD}
     else
@@ -216,8 +247,6 @@ Upgrade_PHP() {
       popd > /dev/null
       return 1
     }
-    local php_service=php-fpm
-    [ -e "${apache_install_dir}/bin/httpd" ] && php_service=httpd
     echo "Stopping $php_service..."
     if PHP_Upgrade_Service "$php_service" stop; then
       "$make_cmd" install || install_status=$?
