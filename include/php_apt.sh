@@ -25,6 +25,12 @@ PHP_APT_Pkg_Installed() {
   [ "${status}" == "install ok installed" ]
 }
 
+# Return 0 only when APT has a concrete package record (excludes pure virtual packages like php8.6-json)
+PHP_APT_Pkg_Has_Record() {
+  local pkg="$1"
+  apt-cache show "${pkg}" 2>/dev/null | grep -Fx "Package: ${pkg}" >/dev/null
+}
+
 # Return 0 if target APT PHP packages are already installed on the system (isolation-first guard)
 PHP_APT_Preexisting_Detected() {
   local ver_code="$1"
@@ -99,7 +105,7 @@ Ensure_PHP_APT_Repo() {
   apt_ver=$(PHP_Code_To_Dot "${ver_code}")
   local apt_pkg="php${apt_ver}"
 
-  if PHP_APT_Pkg_Installed "${apt_pkg}-fpm" || apt-cache show "${apt_pkg}-fpm" >/dev/null 2>&1; then
+  if PHP_APT_Pkg_Installed "${apt_pkg}-fpm" || PHP_APT_Pkg_Has_Record "${apt_pkg}-fpm"; then
     return 0
   fi
 
@@ -140,7 +146,7 @@ Ensure_PHP_APT_Repo() {
         chmod 644 /usr/share/keyrings/deb.sury.org-php.gpg
         echo "deb [arch=${deb_arch} signed-by=/usr/share/keyrings/deb.sury.org-php.gpg] ${base_url}/ ${codename} main" > /etc/apt/sources.list.d/oneinstack-php.list
         if DEBIAN_FRONTEND=noninteractive apt-get -y update; then
-          if apt-cache show "${apt_pkg}-fpm" >/dev/null 2>&1; then
+          if PHP_APT_Pkg_Has_Record "${apt_pkg}-fpm"; then
             return 0
           fi
         fi
@@ -164,7 +170,7 @@ Ensure_PHP_APT_Repo() {
         DEBIAN_FRONTEND=noninteractive apt-get -y update || true
       fi
     fi
-    if apt-cache show "${apt_pkg}-fpm" >/dev/null 2>&1; then
+    if PHP_APT_Pkg_Has_Record "${apt_pkg}-fpm"; then
       return 0
     fi
   fi
@@ -193,10 +199,20 @@ PHP_APT_Rollback() {
   fi
   [ -n "${target_dir}" ] && rm -rf "${target_dir}"
   if [ "${had_apt_pkg}" != "1" ]; then
-    local installed_pkgs
-    installed_pkgs=$(dpkg-query -W -f='${Package}\n' "${apt_pkg}" "${apt_pkg}-*" 2>/dev/null | tr '\n' ' ')
-    if [ -n "${installed_pkgs}" ]; then
-      DEBIAN_FRONTEND=noninteractive apt-get -y purge ${installed_pkgs} >/dev/null 2>&1 || true
+    local _packages _pkg _status
+    local -a installed_pkgs=()
+    if _packages=$(dpkg-query -W -f='${binary:Package} ${db:Status-Status}\n' 2>/dev/null); then
+      while read -r _pkg _status; do
+        case "${_pkg%%:*}" in
+          "${apt_pkg}"|"${apt_pkg}-"*) ;;
+          *) continue ;;
+        esac
+        [ "${_status}" == "not-installed" ] && continue
+        installed_pkgs+=("${_pkg}")
+      done <<< "${_packages}"
+    fi
+    if [ "${#installed_pkgs[@]}" -gt 0 ]; then
+      DEBIAN_FRONTEND=noninteractive apt-get -y purge "${installed_pkgs[@]}" >/dev/null 2>&1 || true
       DEBIAN_FRONTEND=noninteractive apt-get -y autoremove >/dev/null 2>&1 || true
     fi
   fi
@@ -242,10 +258,10 @@ Install_PHP_APT() {
     return 1
   fi
 
-  # Best-effort install optional parity extensions that exist for this PHP version
+  # Best-effort install optional parity extensions that have concrete APT package records
   local opt_avail="" opt_pkg
   for opt_pkg in ${opt_candidates}; do
-    apt-cache show "${opt_pkg}" >/dev/null 2>&1 && opt_avail="${opt_avail} ${opt_pkg}"
+    PHP_APT_Pkg_Has_Record "${opt_pkg}" && opt_avail="${opt_avail} ${opt_pkg}"
   done
   if [ -n "${opt_avail}" ]; then
     DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends -y install ${opt_avail} || true

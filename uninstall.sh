@@ -353,10 +353,20 @@ Uninstall_PHP_Dir_And_Pkg() {
         systemctl stop "${_apt_pkg}-fpm" >/dev/null 2>&1 || true
         systemctl disable "${_apt_pkg}-fpm" >/dev/null 2>&1 || true
         [ -x "/etc/init.d/${_apt_pkg}-fpm" ] && { service "${_apt_pkg}-fpm" stop >/dev/null 2>&1 || true; update-rc.d "${_apt_pkg}-fpm" disable >/dev/null 2>&1 || true; }
-        local _apt_installed=""
-        command -v dpkg-query >/dev/null 2>&1 && _apt_installed=$(dpkg-query -W -f='${Package}\n' "${_apt_pkg}" "${_apt_pkg}-*" 2>/dev/null | tr '\n' ' ')
-        if [ -n "${_apt_installed}" ]; then
-          DEBIAN_FRONTEND=noninteractive apt-get -y purge ${_apt_installed}
+        local _apt_packages _apt_item _apt_status
+        local -a _apt_installed=()
+        if command -v dpkg-query >/dev/null 2>&1 && _apt_packages=$(dpkg-query -W -f='${binary:Package} ${db:Status-Status}\n' 2>/dev/null); then
+          while read -r _apt_item _apt_status; do
+            case "${_apt_item%%:*}" in
+              "${_apt_pkg}"|"${_apt_pkg}-"*) ;;
+              *) continue ;;
+            esac
+            [ "${_apt_status}" == "not-installed" ] && continue
+            _apt_installed+=("${_apt_item}")
+          done <<< "${_apt_packages}"
+        fi
+        if [ "${#_apt_installed[@]}" -gt 0 ]; then
+          DEBIAN_FRONTEND=noninteractive apt-get -y purge "${_apt_installed[@]}"
         else
           DEBIAN_FRONTEND=noninteractive apt-get -y purge "${_apt_pkg}" "${_apt_pkg}-*"
         fi

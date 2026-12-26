@@ -238,14 +238,36 @@ Upgrade_PHP() (
         char=`get_char`
       fi
       DEBIAN_FRONTEND=noninteractive apt-get -y update || return 1
-      local _installed_apt_pkgs
-      _installed_apt_pkgs=$(dpkg-query -W -f='${Package}\n' "${_apt_pkg}" "${_apt_pkg}-*" 2>/dev/null | tr '\n' ' ')
-      if [ -n "${_installed_apt_pkgs}" ]; then
-        DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends -y install --only-upgrade ${_installed_apt_pkgs} || return 1
-      else
-        echo "No installed PHP packages found for ${_apt_pkg}" >&2
+      # Query once without patterns: the version metapackage may be absent
+      # even when CLI/FPM are installed, and virtual/not-installed entries must be excluded.
+      local _packages _pkg _status _want _held=0
+      local -a _installed_apt_pkgs=()
+      if ! _packages=$(dpkg-query -W -f='${binary:Package} ${db:Status-Status} ${db:Status-Want}\n'); then
+        echo "Cannot query installed packages for ${_apt_pkg}. Upgrade cancelled." >&2
         return 1
       fi
+      while read -r _pkg _status _want; do
+        case "${_pkg%%:*}" in
+          "${_apt_pkg}"|"${_apt_pkg}-"*) ;;
+          *) continue ;;
+        esac
+        [ "${_status}" == "installed" ] || continue
+        if [ "${_want}" == "hold" ]; then
+          echo "Skipping held package: ${_pkg}"
+          _held=1
+        elif [ "${_want}" == "install" ]; then
+          _installed_apt_pkgs+=("${_pkg}")
+        fi
+      done <<< "${_packages}"
+      if [ "${#_installed_apt_pkgs[@]}" -eq 0 ]; then
+        if [ "${_held}" -eq 1 ]; then
+          echo "No eligible ${_apt_pkg} packages to upgrade. Held packages left unchanged."
+          return 0
+        fi
+        echo "No eligible installed PHP packages found for ${_apt_pkg}" >&2
+        return 1
+      fi
+      DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends -y install --only-upgrade "${_installed_apt_pkgs[@]}" || return 1
       # Prevent Debian's stock 10-opcache.ini from colliding with OneinStack's 02-opcache.ini after upgrade
       if [ -n "${_apt_ver}" ] && [ -f "${php_install_dir}/etc/php.d/02-opcache.ini" ]; then
         command -v phpdismod >/dev/null 2>&1 && phpdismod -v "${_apt_ver}" opcache >/dev/null 2>&1 || true
@@ -258,8 +280,13 @@ Upgrade_PHP() (
         echo "Failed to restart php-fpm" >&2
         return 1
       }
-      NEW_php_ver=`${php_install_dir}/bin/php-config --version`
-      echo "You have ${CMSG}successfully${CEND} upgrade from ${CWARNING}${OLD_php_ver}${CEND} to ${CWARNING}${NEW_php_ver}${CEND}"
+      NEW_php_ver=$("${php_install_dir}/bin/php-config" --version) || return 1
+      [[ "${NEW_php_ver}" =~ ^[0-9]+\.[0-9]+\. ]] || return 1
+      if [ "${NEW_php_ver}" == "${OLD_php_ver}" ]; then
+        echo "${CWARNING}PHP version unchanged (${OLD_php_ver}). Check available versions with: apt-cache policy ${_apt_pkg}-cli ${_apt_pkg}-fpm ${_apt_pkg}-dev${CEND}"
+      else
+        echo "You have ${CMSG}successfully${CEND} upgrade from ${CWARNING}${OLD_php_ver}${CEND} to ${CWARNING}${NEW_php_ver}${CEND}"
+      fi
       return 0
     fi
   fi
