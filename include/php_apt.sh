@@ -245,7 +245,8 @@ Install_PHP_APT() {
   # Best-effort install optional parity extensions that exist for this PHP version
   local opt_avail="" opt_pkg
   for opt_pkg in ${opt_candidates}; do
-    apt-cache show "${opt_pkg}" >/dev/null 2>&1 && opt_avail="${opt_avail} ${opt_pkg}"
+    # apt-cache show can exit successfully with no record for a virtual package.
+    apt-cache show "${opt_pkg}" 2>/dev/null | grep -Fx "Package: ${opt_pkg}" >/dev/null && opt_avail="${opt_avail} ${opt_pkg}"
   done
   if [ -n "${opt_avail}" ]; then
     DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends -y install ${opt_avail} || true

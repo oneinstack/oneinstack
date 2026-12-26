@@ -238,10 +238,14 @@ Upgrade_PHP() (
         char=`get_char`
       fi
       DEBIAN_FRONTEND=noninteractive apt-get -y update || return 1
-      local _installed_apt_pkgs
-      _installed_apt_pkgs=$(dpkg-query -W -f='${Package}\n' "${_apt_pkg}" "${_apt_pkg}-*" 2>/dev/null | tr '\n' ' ')
-      if [ -n "${_installed_apt_pkgs}" ]; then
-        DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends -y install --only-upgrade ${_installed_apt_pkgs} || return 1
+      # Wildcards also match virtual packages (e.g. php8.6-json) and removed packages.
+      local _pkg _status
+      local -a _installed_apt_pkgs=()
+      while read -r _pkg _status; do
+        [ "${_status}" == installed ] && _installed_apt_pkgs+=("${_pkg}")
+      done < <(dpkg-query -W -f='${Package} ${db:Status-Status}\n' "${_apt_pkg}" "${_apt_pkg}-*" 2>/dev/null)
+      if [ "${#_installed_apt_pkgs[@]}" -gt 0 ]; then
+        DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends -y install --only-upgrade "${_installed_apt_pkgs[@]}" || return 1
       else
         echo "No installed PHP packages found for ${_apt_pkg}" >&2
         return 1
@@ -258,8 +262,13 @@ Upgrade_PHP() (
         echo "Failed to restart php-fpm" >&2
         return 1
       }
-      NEW_php_ver=`${php_install_dir}/bin/php-config --version`
-      echo "You have ${CMSG}successfully${CEND} upgrade from ${CWARNING}${OLD_php_ver}${CEND} to ${CWARNING}${NEW_php_ver}${CEND}"
+      NEW_php_ver=$("${php_install_dir}/bin/php-config" --version) || return 1
+      [[ "${NEW_php_ver}" =~ ^[0-9]+\.[0-9]+\. ]] || return 1
+      if [ "${NEW_php_ver}" == "${OLD_php_ver}" ]; then
+        echo "PHP version unchanged (${OLD_php_ver}). Check available versions with: apt-cache policy ${_apt_pkg}-cli ${_apt_pkg}-fpm ${_apt_pkg}-dev"
+      else
+        echo "PHP upgraded from ${OLD_php_ver} to ${NEW_php_ver}"
+      fi
       return 0
     fi
   fi
