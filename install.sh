@@ -129,10 +129,6 @@ Skip_PHP_Component() {
   if [ "${kind}" == 'mphp' ]; then
     mphp_ver=""
     mphp_flag=n
-    if [ "${mphp_addons_flag}" == 'y' ]; then
-      Record_Skipped_Component "MPHP add-ons"
-      mphp_addons_flag=n
-    fi
   else
     php_option=""
     php_flag=n
@@ -141,24 +137,31 @@ Skip_PHP_Component() {
 }
 
 Normalize_Skipped_PHP_Dependencies() {
-
   if [ -z "${php_option}" ] && [ ! -e "${php_install_dir}/bin/phpize" ] && [ "${phpmyadmin_flag}" == 'y' ]; then
     echo "${CWARNING}Skipping phpMyAdmin: no primary PHP selected and ${php_install_dir}/bin/phpize not found.${CEND}"
     Record_Skipped_Component "phpMyAdmin"
     phpmyadmin_flag=n
   fi
-  if [ -z "${php_option}" ] && [ -z "${mphp_ver}" ] && [ ! -e "${php_install_dir}/bin/phpize" ]; then
-    if [ -n "${phpcache_option}" ] || [ -n "${php_extensions}" ] || [ -n "${phpext_option}" ]; then
+  # Never redirect add-ons requested only for MPHP to the primary installation.
+  [ -n "${mphp_ver}" ] && return 0
+  if [ "${mphp_addons_flag}" != 'y' ] && { [ -n "${php_option}" ] || [ -e "${php_install_dir}/bin/phpize" ]; }; then
+    return 0
+  fi
+  if [ -n "${phpcache_option}" ] || [ -n "${php_extensions}" ] || [ -n "${phpext_option}" ]; then
+    if [ "${mphp_addons_flag}" == 'y' ]; then
+      echo "${CWARNING}Skipping MPHP add-ons: no additional PHP version selected.${CEND}"
+      Record_Skipped_Component "MPHP add-ons"
+    else
       echo "${CWARNING}Skipping PHP add-ons: no PHP selected and ${php_install_dir}/bin/phpize not found.${CEND}"
       Record_Skipped_Component "selected PHP add-ons"
-      phpcache_option=""
-      php_extensions=""
-      phpext_option=""
-      pecl_zendguardloader=0 pecl_ioncube=0 pecl_sourceguardian=0 pecl_imagick=0 pecl_gmagick=0
-      pecl_fileinfo=0 pecl_imap=0 pecl_ldap=0 pecl_calendar=0 pecl_phalcon=0 pecl_yaf=0
-      pecl_redis=0 pecl_memcached=0 pecl_memcache=0 pecl_mongodb=0 pecl_swoole=0
-      pecl_xdebug=0 pecl_xlswriter=0 pecl_grpc=0 pecl_igbinary=0 pecl_msgpack=0 pecl_zstd=0
     fi
+    phpcache_option=""
+    php_extensions=""
+    phpext_option=""
+    pecl_zendguardloader=0 pecl_ioncube=0 pecl_sourceguardian=0 pecl_imagick=0 pecl_gmagick=0
+    pecl_fileinfo=0 pecl_imap=0 pecl_ldap=0 pecl_calendar=0 pecl_phalcon=0 pecl_yaf=0 pecl_yar=0
+    pecl_redis=0 pecl_memcached=0 pecl_memcache=0 pecl_mongodb=0 pecl_swoole=0
+    pecl_xdebug=0 pecl_xlswriter=0 pecl_grpc=0 pecl_igbinary=0 pecl_msgpack=0 pecl_zstd=0
   fi
 }
 
@@ -1733,7 +1736,16 @@ PHP_addons() {
 
 if [ "${mphp_flag}" == 'y' ]; then
   . include/mphp.sh
-  Install_MPHP 2>&1 | tee -a ${oneinstack_dir}/install.log
+  Install_MPHP 2>&1 | tee -a "${oneinstack_dir}/install.log"
+  mphp_status=${PIPESTATUS[0]}
+  if [ "${mphp_status}" -ne 0 ]; then
+    echo "${CFAILURE}Additional PHP installation failed with exit code ${mphp_status}.${CEND}" >&2
+    exit "${mphp_status}"
+  fi
+  if [ ! -e "${php_install_dir}${mphp_ver}/bin/phpize" ]; then
+    echo "${CFAILURE}Additional PHP ${mphp_ver} is unavailable. Cannot install its add-ons.${CEND}" >&2
+    exit 1
+  fi
   orig_php_install_dir=${php_install_dir}
   php_install_dir=${php_install_dir}${mphp_ver}
   PHP_addons
