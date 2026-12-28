@@ -39,7 +39,34 @@ MySQL84_Fail() {
   return 1
 }
 
+MySQL84_Source_Toolchain() {
+  local macros compiler_major
+  mysql84_source_cc=$(command -v "${CC:-gcc}") &&
+    mysql84_source_cxx=$(command -v "${CXX:-g++}") || {
+    echo "${CFAILURE}MySQL 8.4 source builds require GCC 10+ or Clang 14+. Set CC and CXX to the compiler executables, or use --dbinstallmethod 1.${CEND}"
+    return 1
+  }
+  macros=$("${mysql84_source_cxx}" -dM -E -x c++ /dev/null 2>/dev/null) || {
+    echo "${CFAILURE}Cannot query the MySQL 8.4 C++ compiler: ${mysql84_source_cxx}${CEND}"
+    return 1
+  }
+  if printf '%s\n' "${macros}" | grep -q '^#define __clang__ '; then
+    compiler_major=$(printf '%s\n' "${macros}" | awk '$2 == "__clang_major__" { print $3 }')
+    [[ "${compiler_major}" =~ ^[0-9]+$ ]] && [ "${compiler_major}" -ge 14 ] && return 0
+  else
+    compiler_major=$(printf '%s\n' "${macros}" | awk '$2 == "__GNUC__" { print $3 }')
+    [[ "${compiler_major}" =~ ^[0-9]+$ ]] && [ "${compiler_major}" -ge 10 ] && return 0
+  fi
+  echo "${CFAILURE}MySQL 8.4 source builds require GCC 10+ or Clang 14+; ${mysql84_source_cxx} is unsupported. Set CC/CXX to supported compiler executable paths, or use --dbinstallmethod 1.${CEND}"
+  return 1
+}
+
 Install_MySQL84() {
+  local mysql84_source_cc mysql84_source_cxx mysql84_build_status
+  # Check before creating accounts/directories or changing existing ownership.
+  if [ "${dbinstallmethod}" == "2" ]; then
+    MySQL84_Source_Toolchain || return 1
+  fi
   pushd ${oneinstack_dir}/src > /dev/null
   id -u mysql >/dev/null 2>&1
   [ $? -ne 0 ] && useradd -M -s /sbin/nologin mysql
@@ -69,12 +96,16 @@ Install_MySQL84() {
     -DWITH_MYISAM_STORAGE_ENGINE=1 \
     -DENABLED_LOCAL_INFILE=1 \
     -DFORCE_INSOURCE_BUILD=1 \
-    -DCMAKE_C_COMPILER=/usr/bin/gcc \
-    -DCMAKE_CXX_COMPILER=/usr/bin/g++ \
-    -DDEFAULT_CHARSET=utf8mb4
-    make -j ${THREAD}
-    make install
+    -DCMAKE_C_COMPILER="${mysql84_source_cc}" \
+    -DCMAKE_CXX_COMPILER="${mysql84_source_cxx}" \
+    -DDEFAULT_CHARSET=utf8mb4 &&
+    make -j ${THREAD} && make install
+    mysql84_build_status=$?
     popd
+    if [ "${mysql84_build_status}" -ne 0 ]; then
+      popd > /dev/null
+      return "${mysql84_build_status}"
+    fi
   fi
 
   if [ -d "${mysql_install_dir}/support-files" ]; then
