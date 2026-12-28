@@ -6,7 +6,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 mkdir -p include
-sed -n '/^PHP_addons() {/,/^}/p' "$repo/install.sh" > dispatcher.sh
+sed -n '/^Install_Required_PHP_Extension() {/,/^}/p; /^PHP_addons() {/,/^}/p' "$repo/install.sh" > dispatcher.sh
 . ./dispatcher.sh
 type PHP_addons >/dev/null
 oneinstack_dir=$work

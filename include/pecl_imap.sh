@@ -8,44 +8,10 @@
 #       https://oneinstack.com
 #       https://github.com/oneinstack/oneinstack
 
-PHP_IMAP_Loaded() {
-  local modules
-  modules=$("${php_install_dir}/bin/php" -m) || return 1
-  grep -Fxiq imap <<< "${modules}"
-}
-
-PHP_Enable_IMAP() {
-  local ini="${php_install_dir}/etc/php.d/04-imap.ini" tmp
-  if [ -L "${ini}" ] || { [ -e "${ini}" ] && [ ! -f "${ini}" ]; }; then
-    echo "Refusing to replace non-regular IMAP configuration: ${ini}" >&2
-    return 1
-  fi
-  # Keep the previous file outside PHP's scan path until the CLI confirms loading.
-  tmp=$(mktemp -d "${ini}.XXXXXX") || return 1
-  if [ -f "${ini}" ] && ! ln "${ini}" "${tmp}/previous"; then
-    rmdir "${tmp}"
-    return 1
-  fi
-  if ! (echo 'extension=imap.so' > "${tmp}/new" && mv -f "${tmp}/new" "${ini}"); then
-    rm -rf "${tmp}"
-    return 1
-  fi
-  if ! PHP_IMAP_Loaded; then
-    echo "PHP failed to load IMAP after enabling ${ini}" >&2
-    if [ -f "${tmp}/previous" ]; then
-      mv -f "${tmp}/previous" "${ini}" || return 1
-    else
-      rm -f "${ini}" || return 1
-    fi
-    rmdir "${tmp}"
-    return 1
-  fi
-  rm -rf "${tmp}"
-}
-
 Install_pecl_imap() (
-  if [ -e "${php_install_dir}/bin/phpize" ]; then
-    if PHP_IMAP_Loaded 2>/dev/null; then
+  if [ -x "${php_install_dir}/bin/phpize" ]; then
+    . "$(dirname "${BASH_SOURCE[0]}")/php_extension.sh" || return 1
+    if PHP_Extension_Loaded imap 2>/dev/null; then
       echo "${CSUCCESS}PHP imap module is already enabled! ${CEND}"
       return 0
     fi
@@ -59,19 +25,19 @@ Install_pecl_imap() (
         PHP_DNF_Build_Repo_Args
         dnf -y ${PHP_DNF_REPO_ARGS} install "${_remi_pkg}-php-imap" >/dev/null 2>&1 || \
           dnf -y ${PHP_DNF_REPO_ARGS} install "${_remi_pkg}-php-pecl-imap" >/dev/null 2>&1 || true
-        if PHP_IMAP_Loaded 2>/dev/null; then
+        if PHP_Extension_Loaded imap 2>/dev/null; then
           echo "${CSUCCESS}PHP imap module installed successfully via DNF! ${CEND}"
           return 0
         fi
       elif [ "${_php_method}" == "apt" ] && [ -n "${_apt_pkg}" ] && command -v apt-get >/dev/null 2>&1; then
         DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends -y install "${_apt_pkg}-imap" >/dev/null 2>&1 || true
-        if PHP_IMAP_Loaded 2>/dev/null; then
+        if PHP_Extension_Loaded imap 2>/dev/null; then
           echo "${CSUCCESS}PHP imap module installed successfully via APT! ${CEND}"
           return 0
         fi
       fi
     fi
-    pushd ${oneinstack_dir}/src > /dev/null
+    pushd "${oneinstack_dir}/src" > /dev/null || return 1
     if [ "${PM}" == 'yum' ]; then
       if [ "${RHEL_ver}" == '9' ]; then
         [ ! -e /etc/yum.repos.d/remi.repo ] && cat > /etc/yum.repos.d/remi.repo << EOF
@@ -89,8 +55,8 @@ EOF
     else
       apt-get -y install libc-client2007e-dev
     fi
-    phpExtensionDir=$(${php_install_dir}/bin/php-config --extension-dir)
-    PHP_detail_ver=$(${php_install_dir}/bin/php-config --version)
+    phpExtensionDir=$("${php_install_dir}/bin/php-config" --extension-dir) || return 1
+    PHP_detail_ver=$("${php_install_dir}/bin/php-config" --version) || return 1
     local imap_src imap_root imap_archive url
     if [ "$("${php_install_dir}/bin/php-config" --vernum)" -ge 80400 ]; then
       # PHP 8.4 moved IMAP to PECL. The bundled ext/imap may contain only tests.
@@ -116,7 +82,7 @@ EOF
     else
       imap_root="php-${PHP_detail_ver}"
       imap_archive="${imap_root}.tar.gz"
-      src_url=https://www.php.net/distributions/${imap_archive} && Download_src
+      src_url=https://www.php.net/distributions/${imap_archive} && Download_src no_kill || return 1
       imap_src="${imap_root}/ext/imap"
     fi
     if tar xzf "${imap_archive}" "${imap_src}" && (
@@ -124,7 +90,7 @@ EOF
       ./configure --with-php-config="${php_install_dir}/bin/php-config" --with-kerberos --with-imap --with-imap-ssl &&
       make -j "${THREAD}" && make install
     ) && [ -f "${phpExtensionDir}/imap.so" ]; then
-      PHP_Enable_IMAP || return 1
+      PHP_Enable_Extension imap 04-imap || return 1
       echo "${CSUCCESS}PHP imap module installed successfully! ${CEND}"
       rm -rf "${imap_root}"
     else
@@ -132,6 +98,9 @@ EOF
       return 1
     fi
     popd > /dev/null
+  else
+    echo "Missing PHP build tool: ${php_install_dir}/bin/phpize" >&2
+    return 1
   fi
 )
 

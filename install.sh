@@ -1551,6 +1551,17 @@ if [ "${php_install_status}" -ne 0 ]; then
   exit "${php_install_status}"
 fi
 
+Install_Required_PHP_Extension() {
+  local extension="$1" extension_status
+  . "include/pecl_${extension}.sh" || exit 1
+  "Install_pecl_${extension}" 2>&1 | tee -a "${oneinstack_dir}/install.log"
+  extension_status=${PIPESTATUS[0]}
+  if [ "${extension_status}" -ne 0 ]; then
+    echo "${CFAILURE}PHP ${extension} installation failed with exit code ${extension_status}; aborting remaining installation steps.${CEND}" >&2
+    exit "${extension_status}"
+  fi
+}
+
 PHP_addons() {
   # PHP opcode cache
   case "${phpcache_option}" in
@@ -1614,14 +1625,7 @@ PHP_addons() {
 
   # imap
   if [ "${pecl_imap}" == '1' ]; then
-    . include/pecl_imap.sh
-    local imap_install_status
-    Install_pecl_imap 2>&1 | tee -a "${oneinstack_dir}/install.log"
-    imap_install_status=${PIPESTATUS[0]}
-    if [ "${imap_install_status}" -ne 0 ]; then
-      echo "${CFAILURE}PHP IMAP installation failed with exit code ${imap_install_status}; aborting remaining installation steps.${CEND}" >&2
-      exit "${imap_install_status}"
-    fi
+    Install_Required_PHP_Extension imap
   fi
 
   # ldap
@@ -1668,8 +1672,7 @@ PHP_addons() {
 
   # zstd (installed before redis so it can enable zstd compression)
   if [ "${pecl_zstd}" == '1' ]; then
-    . include/pecl_zstd.sh
-    Install_pecl_zstd 2>&1 | tee -a ${oneinstack_dir}/install.log
+    Install_Required_PHP_Extension zstd
   fi
 
   # pecl_memcached
@@ -1698,13 +1701,7 @@ PHP_addons() {
 
   # swoole
   if [ "${pecl_swoole}" == '1' ]; then
-    . include/pecl_swoole.sh
-    Install_pecl_swoole 2>&1 | tee -a ${oneinstack_dir}/install.log
-    swoole_install_status=${PIPESTATUS[0]}
-    if [ "${swoole_install_status}" -ne 0 ]; then
-      echo "${CFAILURE}PHP Swoole installation failed with exit code ${swoole_install_status}; aborting remaining installation steps.${CEND}"
-      exit "${swoole_install_status}"
-    fi
+    Install_Required_PHP_Extension swoole
   fi
 
   # xdebug
@@ -1715,19 +1712,12 @@ PHP_addons() {
 
   # xlswriter
   if [ "${pecl_xlswriter}" == '1' ]; then
-    . include/pecl_xlswriter.sh
-    Install_pecl_xlswriter 2>&1 | tee -a ${oneinstack_dir}/install.log
+    Install_Required_PHP_Extension xlswriter
   fi
 
   # grpc
   if [ "${pecl_grpc}" == '1' ]; then
-    . include/pecl_grpc.sh
-    Install_pecl_grpc 2>&1 | tee -a ${oneinstack_dir}/install.log
-    grpc_install_status=${PIPESTATUS[0]}
-    if [ "${grpc_install_status}" -ne 0 ]; then
-      echo "${CFAILURE}PHP gRPC installation failed with exit code ${grpc_install_status}; aborting remaining installation steps.${CEND}"
-      exit "${grpc_install_status}"
-    fi
+    Install_Required_PHP_Extension grpc
   fi
 
   # pecl_pgsql

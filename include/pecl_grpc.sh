@@ -8,7 +8,8 @@
 #       https://github.com/oneinstack/oneinstack
 
 Install_pecl_grpc() (
-  if [ -e "${php_install_dir}/bin/phpize" ]; then
+  if [ -x "${php_install_dir}/bin/phpize" ]; then
+    . "$(dirname "${BASH_SOURCE[0]}")/php_extension.sh" || return 1
     local grpc_use_gcc_toolset10=0
     if [ "${Platform}" == 'centos' ] && [ "${RHEL_ver}" == '8' ]; then
       local grpc_gcc_major=$(g++ -dumpversion 2>/dev/null | awk -F. '{print $1}')
@@ -25,12 +26,12 @@ Install_pecl_grpc() (
       . "${oneinstack_dir}/include/php_devtoolset.sh" || return 1
       PHP_Enable_Devtoolset11 || return 1
     fi
-    pushd ${oneinstack_dir}/src > /dev/null
-    phpExtensionDir=$(${php_install_dir}/bin/php-config --extension-dir)
-    src_url=https://pecl.php.net/get/grpc-${grpc_ver}.tgz && Download_src
-    tar xzf grpc-${grpc_ver}.tgz
-    pushd grpc-${grpc_ver} > /dev/null
-    ${php_install_dir}/bin/phpize
+    pushd "${oneinstack_dir}/src" > /dev/null || return 1
+    phpExtensionDir=$("${php_install_dir}/bin/php-config" --extension-dir) || return 1
+    src_url=https://pecl.php.net/get/grpc-${grpc_ver}.tgz && Download_src no_kill || return 1
+    tar xzf grpc-${grpc_ver}.tgz || return 1
+    pushd grpc-${grpc_ver} > /dev/null || return 1
+    "${php_install_dir}/bin/phpize" || return 1
     # gRPC C++ sources need ~1.5GB RAM per cc1plus job; cap parallelism by memory to avoid OOM kills
     local grpc_mem=$(awk '/MemTotal:/{t=$2} /SwapTotal:/{s=$2} END{printf "%d", (t+s)/1024}' /proc/meminfo 2>/dev/null)
     local grpc_jobs=$(( ${grpc_mem:-1536} / 1536 ))
@@ -41,14 +42,14 @@ Install_pecl_grpc() (
         . /opt/rh/gcc-toolset-10/enable
         export LDFLAGS="${LDFLAGS:+${LDFLAGS} }-Wl,-rpath,/opt/rh/gcc-toolset-10/root/usr/lib64"
       fi
-      ./configure --with-php-config=${php_install_dir}/bin/php-config || exit $?
+      ./configure --with-php-config="${php_install_dir}/bin/php-config" || exit $?
       make -j ${grpc_jobs} || exit $?
       make install
     )
     local grpc_build_status=$?
     popd > /dev/null
     if [ "${grpc_build_status}" -eq 0 ] && [ -f "${phpExtensionDir}/grpc.so" ]; then
-      echo 'extension=grpc.so' > ${php_install_dir}/etc/php.d/06-grpc.ini
+      PHP_Enable_Extension grpc 06-grpc || return 1
       echo "${CSUCCESS}PHP grpc module installed successfully! ${CEND}"
       rm -rf grpc-${grpc_ver}
     else
@@ -58,6 +59,9 @@ Install_pecl_grpc() (
       return "${grpc_build_status}"
     fi
     popd > /dev/null
+  else
+    echo "Missing PHP build tool: ${php_install_dir}/bin/phpize" >&2
+    return 1
   fi
 )
 
