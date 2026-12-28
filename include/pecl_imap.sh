@@ -8,9 +8,10 @@
 #       https://oneinstack.com
 #       https://github.com/oneinstack/oneinstack
 
-Install_pecl_imap() {
-  if [ -e "${php_install_dir}/bin/phpize" ]; then
-    if ${php_install_dir}/bin/php -m 2>/dev/null | grep -qiw '^imap$'; then
+Install_pecl_imap() (
+  if [ -x "${php_install_dir}/bin/phpize" ]; then
+    . "$(dirname "${BASH_SOURCE[0]}")/php_extension.sh" || return 1
+    if PHP_Extension_Loaded imap 2>/dev/null; then
       echo "${CSUCCESS}PHP imap module is already enabled! ${CEND}"
       return 0
     fi
@@ -24,19 +25,19 @@ Install_pecl_imap() {
         PHP_DNF_Build_Repo_Args
         dnf -y ${PHP_DNF_REPO_ARGS} install "${_remi_pkg}-php-imap" >/dev/null 2>&1 || \
           dnf -y ${PHP_DNF_REPO_ARGS} install "${_remi_pkg}-php-pecl-imap" >/dev/null 2>&1 || true
-        if ${php_install_dir}/bin/php -m 2>/dev/null | grep -qiw '^imap$'; then
+        if PHP_Extension_Loaded imap 2>/dev/null; then
           echo "${CSUCCESS}PHP imap module installed successfully via DNF! ${CEND}"
           return 0
         fi
       elif [ "${_php_method}" == "apt" ] && [ -n "${_apt_pkg}" ] && command -v apt-get >/dev/null 2>&1; then
         DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends -y install "${_apt_pkg}-imap" >/dev/null 2>&1 || true
-        if ${php_install_dir}/bin/php -m 2>/dev/null | grep -qiw '^imap$'; then
+        if PHP_Extension_Loaded imap 2>/dev/null; then
           echo "${CSUCCESS}PHP imap module installed successfully via APT! ${CEND}"
           return 0
         fi
       fi
     fi
-    pushd ${oneinstack_dir}/src > /dev/null
+    pushd "${oneinstack_dir}/src" > /dev/null || return 1
     if [ "${PM}" == 'yum' ]; then
       if [ "${RHEL_ver}" == '9' ]; then
         [ ! -e /etc/yum.repos.d/remi.repo ] && cat > /etc/yum.repos.d/remi.repo << EOF
@@ -54,25 +55,54 @@ EOF
     else
       apt-get -y install libc-client2007e-dev
     fi
-    phpExtensionDir=$(${php_install_dir}/bin/php-config --extension-dir)
-    PHP_detail_ver=$(${php_install_dir}/bin/php-config --version)
-    src_url=https://www.php.net/distributions/php-${PHP_detail_ver}.tar.gz && Download_src
-    tar xzf php-${PHP_detail_ver}.tar.gz
-    pushd php-${PHP_detail_ver}/ext/imap > /dev/null
-    ${php_install_dir}/bin/phpize
-    ./configure --with-php-config=${php_install_dir}/bin/php-config --with-kerberos --with-imap --with-imap-ssl
-    make -j ${THREAD} && make install
-    popd > /dev/null
-    if [ -f "${phpExtensionDir}/imap.so" ]; then
-      echo 'extension=imap.so' > ${php_install_dir}/etc/php.d/04-imap.ini
+    phpExtensionDir=$("${php_install_dir}/bin/php-config" --extension-dir) || return 1
+    PHP_detail_ver=$("${php_install_dir}/bin/php-config" --version) || return 1
+    local imap_src imap_root imap_archive url
+    if [ "$("${php_install_dir}/bin/php-config" --vernum)" -ge 80400 ]; then
+      # PHP 8.4 moved IMAP to PECL. The bundled ext/imap may contain only tests.
+      imap_root=imap-1.0.3
+      if [ "${Platform}" = centos ] && [ "${RHEL_ver}" = 7 ]; then
+        export CFLAGS="${CFLAGS:--O2} -std=gnu11"
+      fi
+      if [ -f "${openssl_install_dir}/lib/pkgconfig/openssl.pc" ]; then
+        export PKG_CONFIG_PATH="${openssl_install_dir}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+      fi
+      imap_archive="${imap_root}.tgz"
+      local expected=0c2c0b1f94f299004be996b85a424e3d11ff65ac0a3c980db3213289a4a3faaf
+      if ! echo "${expected}  ${imap_archive}" | sha256sum -c - >/dev/null 2>&1; then
+        for url in https://cdn.oneinstack.com/oneinstack/src https://mirrors.oneinstack.com/oneinstack/src https://pecl.php.net/get; do
+          curl -fsSL --connect-timeout 15 --retry 2 -o "${imap_archive}.part" "${url}/${imap_archive}" &&
+            echo "${expected}  ${imap_archive}.part" | sha256sum -c - &&
+            mv -f "${imap_archive}.part" "${imap_archive}" && break
+        done
+        rm -f "${imap_archive}.part"
+      fi
+      echo "${expected}  ${imap_archive}" | sha256sum -c - || return 1
+      imap_src="${imap_root}"
+    else
+      imap_root="php-${PHP_detail_ver}"
+      imap_archive="${imap_root}.tar.gz"
+      src_url=https://www.php.net/distributions/${imap_archive} && Download_src no_kill || return 1
+      imap_src="${imap_root}/ext/imap"
+    fi
+    if tar xzf "${imap_archive}" "${imap_src}" && (
+      cd "${imap_src}" && "${php_install_dir}/bin/phpize" &&
+      ./configure --with-php-config="${php_install_dir}/bin/php-config" --with-kerberos --with-imap --with-imap-ssl &&
+      make -j "${THREAD}" && make install
+    ) && [ -f "${phpExtensionDir}/imap.so" ]; then
+      PHP_Enable_Extension imap 04-imap || return 1
       echo "${CSUCCESS}PHP imap module installed successfully! ${CEND}"
-      rm -rf php-${PHP_detail_ver}
+      rm -rf "${imap_root}"
     else
       echo "${CFAILURE}PHP imap module install failed, Please contact the author! ${CEND}" && grep -Ew 'NAME|ID|ID_LIKE|VERSION_ID|PRETTY_NAME' /etc/os-release
+      return 1
     fi
     popd > /dev/null
+  else
+    echo "Missing PHP build tool: ${php_install_dir}/bin/phpize" >&2
+    return 1
   fi
-}
+)
 
 Uninstall_pecl_imap() {
   if [ -e "${php_install_dir}/etc/php.d/04-imap.ini" ]; then

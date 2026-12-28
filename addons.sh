@@ -185,7 +185,7 @@ What Are You Doing?
         4)
           ACTION_FUN
           if [ "${install_flag}" = 'y' ]; then
-            Install_pecl_xlswriter
+            Install_pecl_xlswriter || exit $?
           elif [ "${uninstall_flag}" = 'y' ]; then
             Uninstall_pecl_xlswriter
           fi
@@ -193,7 +193,7 @@ What Are You Doing?
         5)
           ACTION_FUN
           if [ "${install_flag}" = 'y' ]; then
-            Install_pecl_grpc
+            Install_pecl_grpc || exit $?
           elif [ "${uninstall_flag}" = 'y' ]; then
             Uninstall_pecl_grpc
           fi
@@ -225,7 +225,7 @@ What Are You Doing?
         9)
           ACTION_FUN
           if [ "${install_flag}" = 'y' ]; then
-            Install_pecl_zstd
+            Install_pecl_zstd || exit $?
           elif [ "${uninstall_flag}" = 'y' ]; then
             Uninstall_pecl_zstd
           fi
@@ -267,14 +267,14 @@ else
   fi
   if [ "${xlswriter_flag}" == 'y' ]; then
     if [ "${install_flag}" = 'y' ]; then
-      Install_pecl_xlswriter
+      Install_pecl_xlswriter || exit $?
     elif [ "${uninstall_flag}" = 'y' ]; then
       Uninstall_pecl_xlswriter
     fi
   fi
   if [ "${grpc_flag}" == 'y' ]; then
     if [ "${install_flag}" = 'y' ]; then
-      Install_pecl_grpc
+      Install_pecl_grpc || exit $?
     elif [ "${uninstall_flag}" = 'y' ]; then
       Uninstall_pecl_grpc
     fi
@@ -302,7 +302,7 @@ else
   fi
   if [ "${zstd_flag}" == 'y' ]; then
     if [ "${install_flag}" = 'y' ]; then
-      Install_pecl_zstd
+      Install_pecl_zstd || exit $?
     elif [ "${uninstall_flag}" = 'y' ]; then
       Uninstall_pecl_zstd
     fi
