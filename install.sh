@@ -1615,7 +1615,13 @@ PHP_addons() {
   # imap
   if [ "${pecl_imap}" == '1' ]; then
     . include/pecl_imap.sh
-    Install_pecl_imap 2>&1 | tee -a ${oneinstack_dir}/install.log
+    local imap_install_status
+    Install_pecl_imap 2>&1 | tee -a "${oneinstack_dir}/install.log"
+    imap_install_status=${PIPESTATUS[0]}
+    if [ "${imap_install_status}" -ne 0 ]; then
+      echo "${CFAILURE}PHP IMAP installation failed with exit code ${imap_install_status}; aborting remaining installation steps.${CEND}" >&2
+      exit "${imap_install_status}"
+    fi
   fi
 
   # ldap
