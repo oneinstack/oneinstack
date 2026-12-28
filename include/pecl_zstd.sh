@@ -18,6 +18,10 @@ Install_pecl_zstd() {
       tar xzf zstd-${zstd_ver}.tgz
       pushd zstd-${zstd_ver} > /dev/null
       ${php_install_dir}/bin/phpize
+      # GCC 4.8 defaults to GNU89, which cannot parse PHP 8.4 hash headers.
+      if [ "${Platform}" = centos ] && [ "${RHEL_ver}" = 7 ] && [ "${PHP_main_ver}" = 8.4 ]; then
+        local -x CFLAGS="${CFLAGS:--O2} -std=gnu11"
+      fi
       ./configure --with-php-config=${php_install_dir}/bin/php-config
       make -j ${THREAD} && make install
       popd > /dev/null

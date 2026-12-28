@@ -7,7 +7,7 @@
 #       https://oneinstack.com
 #       https://github.com/oneinstack/oneinstack
 
-Install_pecl_grpc() {
+Install_pecl_grpc() (
   if [ -e "${php_install_dir}/bin/phpize" ]; then
     local grpc_use_gcc_toolset10=0
     if [ "${Platform}" == 'centos' ] && [ "${RHEL_ver}" == '8' ]; then
@@ -20,6 +20,10 @@ Install_pecl_grpc() {
           return 1
         fi
       fi
+    fi
+    if [ "${Platform}" == centos ] && [ "${RHEL_ver}" == 7 ]; then
+      . "${oneinstack_dir}/include/php_devtoolset.sh" || return 1
+      PHP_Enable_Devtoolset11 || return 1
     fi
     pushd ${oneinstack_dir}/src > /dev/null
     phpExtensionDir=$(${php_install_dir}/bin/php-config --extension-dir)
@@ -55,7 +59,7 @@ Install_pecl_grpc() {
     fi
     popd > /dev/null
   fi
-}
+)
 
 Uninstall_pecl_grpc() {
   if [ -e "${php_install_dir}/etc/php.d/06-grpc.ini" ]; then

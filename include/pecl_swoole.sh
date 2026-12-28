@@ -8,7 +8,7 @@
 #       https://oneinstack.com
 #       https://github.com/oneinstack/oneinstack
 
-Install_pecl_swoole() {
+Install_pecl_swoole() (
   if [ -e "${php_install_dir}/bin/phpize" ]; then
     pushd ${oneinstack_dir}/src > /dev/null
     phpExtensionDir=$(${php_install_dir}/bin/php-config --extension-dir)
@@ -34,6 +34,11 @@ Install_pecl_swoole() {
       ${php_install_dir}/bin/phpize
       ./configure --with-php-config=${php_install_dir}/bin/php-config --enable-openssl --with-openssl-dir=${openssl_install_dir} --enable-http2 --enable-swoole-json --enable-swoole-curl
     else
+      if [ "${Platform}" == centos ] && [ "${RHEL_ver}" == 7 ]; then
+        . "${oneinstack_dir}/include/php_devtoolset.sh" || return 1
+        PHP_Enable_Devtoolset11 || return 1
+        export PKG_CONFIG_PATH="${curl_install_dir}/lib/pkgconfig:${openssl_install_dir}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+      fi
       src_url=https://pecl.php.net/get/swoole-${swoole_ver}.tgz && Download_src
       tar xzf swoole-${swoole_ver}.tgz
       pushd swoole-${swoole_ver} > /dev/null
@@ -55,7 +60,7 @@ Install_pecl_swoole() {
     fi
     popd > /dev/null
   fi
-}
+)
 
 Uninstall_pecl_swoole() {
   if [ -e "${php_install_dir}/etc/php.d/06-swoole.ini" ]; then

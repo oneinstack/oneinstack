@@ -17,6 +17,10 @@ Install_pecl_xlswriter() {
     tar xzf xlswriter-${xlswriter_ver}.tgz
     pushd xlswriter-${xlswriter_ver} > /dev/null
     ${php_install_dir}/bin/phpize
+    # xlswriter uses loop declarations unsupported in GCC 4.8 default mode.
+    if [ "${Platform}" = centos ] && [ "${RHEL_ver}" = 7 ]; then
+      local -x CFLAGS="${CFLAGS:--O2} -std=gnu11"
+    fi
     ./configure --with-php-config=${php_install_dir}/bin/php-config --enable-reader
     make -j ${THREAD} && make install
     popd > /dev/null
