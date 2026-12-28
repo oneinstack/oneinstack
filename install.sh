@@ -86,7 +86,6 @@ Show_Help() {
   "
 }
 skipped_components=""
-php_compatibility_skipped=n
 
 Record_Skipped_Component() {
   skipped_components="${skipped_components:+${skipped_components}; }$1"
@@ -138,19 +137,19 @@ Skip_PHP_Component() {
     php_option=""
     php_flag=n
   fi
-  php_compatibility_skipped=y
   return 0
 }
 
 Normalize_Skipped_PHP_Dependencies() {
-  [ "${php_compatibility_skipped}" == 'y' ] || return 0
 
   if [ -z "${php_option}" ] && [ ! -e "${php_install_dir}/bin/phpize" ] && [ "${phpmyadmin_flag}" == 'y' ]; then
+    echo "${CWARNING}Skipping phpMyAdmin: no primary PHP selected and ${php_install_dir}/bin/phpize not found.${CEND}"
     Record_Skipped_Component "phpMyAdmin"
     phpmyadmin_flag=n
   fi
   if [ -z "${php_option}" ] && [ -z "${mphp_ver}" ] && [ ! -e "${php_install_dir}/bin/phpize" ]; then
     if [ -n "${phpcache_option}" ] || [ -n "${php_extensions}" ] || [ -n "${phpext_option}" ]; then
+      echo "${CWARNING}Skipping PHP add-ons: no PHP selected and ${php_install_dir}/bin/phpize not found.${CEND}"
       Record_Skipped_Component "selected PHP add-ons"
       phpcache_option=""
       php_extensions=""
@@ -835,7 +834,6 @@ if [ ${ARG_NUM} == 0 ]; then
               Skip_Unsupported_Component "PHP" "no listed PHP version is compatible with system ICU ${php_icu_version}" || exit 1
               php_flag=n
               unset php_option
-              php_compatibility_skipped=y
               break
             fi
             if [ "${php_os_icu_mapped}" -eq 0 ]; then
