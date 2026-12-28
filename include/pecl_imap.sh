@@ -8,9 +8,44 @@
 #       https://oneinstack.com
 #       https://github.com/oneinstack/oneinstack
 
+PHP_IMAP_Loaded() {
+  local modules
+  modules=$("${php_install_dir}/bin/php" -m) || return 1
+  grep -Fxiq imap <<< "${modules}"
+}
+
+PHP_Enable_IMAP() {
+  local ini="${php_install_dir}/etc/php.d/04-imap.ini" tmp
+  if [ -L "${ini}" ] || { [ -e "${ini}" ] && [ ! -f "${ini}" ]; }; then
+    echo "Refusing to replace non-regular IMAP configuration: ${ini}" >&2
+    return 1
+  fi
+  # Keep the previous file outside PHP's scan path until the CLI confirms loading.
+  tmp=$(mktemp -d "${ini}.XXXXXX") || return 1
+  if [ -f "${ini}" ] && ! ln "${ini}" "${tmp}/previous"; then
+    rmdir "${tmp}"
+    return 1
+  fi
+  if ! (echo 'extension=imap.so' > "${tmp}/new" && mv -f "${tmp}/new" "${ini}"); then
+    rm -rf "${tmp}"
+    return 1
+  fi
+  if ! PHP_IMAP_Loaded; then
+    echo "PHP failed to load IMAP after enabling ${ini}" >&2
+    if [ -f "${tmp}/previous" ]; then
+      mv -f "${tmp}/previous" "${ini}" || return 1
+    else
+      rm -f "${ini}" || return 1
+    fi
+    rmdir "${tmp}"
+    return 1
+  fi
+  rm -rf "${tmp}"
+}
+
 Install_pecl_imap() (
   if [ -e "${php_install_dir}/bin/phpize" ]; then
-    if ${php_install_dir}/bin/php -m 2>/dev/null | grep -qiw '^imap$'; then
+    if PHP_IMAP_Loaded 2>/dev/null; then
       echo "${CSUCCESS}PHP imap module is already enabled! ${CEND}"
       return 0
     fi
@@ -24,13 +59,13 @@ Install_pecl_imap() (
         PHP_DNF_Build_Repo_Args
         dnf -y ${PHP_DNF_REPO_ARGS} install "${_remi_pkg}-php-imap" >/dev/null 2>&1 || \
           dnf -y ${PHP_DNF_REPO_ARGS} install "${_remi_pkg}-php-pecl-imap" >/dev/null 2>&1 || true
-        if ${php_install_dir}/bin/php -m 2>/dev/null | grep -qiw '^imap$'; then
+        if PHP_IMAP_Loaded 2>/dev/null; then
           echo "${CSUCCESS}PHP imap module installed successfully via DNF! ${CEND}"
           return 0
         fi
       elif [ "${_php_method}" == "apt" ] && [ -n "${_apt_pkg}" ] && command -v apt-get >/dev/null 2>&1; then
         DEBIAN_FRONTEND=noninteractive apt-get --no-install-recommends -y install "${_apt_pkg}-imap" >/dev/null 2>&1 || true
-        if ${php_install_dir}/bin/php -m 2>/dev/null | grep -qiw '^imap$'; then
+        if PHP_IMAP_Loaded 2>/dev/null; then
           echo "${CSUCCESS}PHP imap module installed successfully via APT! ${CEND}"
           return 0
         fi
@@ -89,7 +124,7 @@ EOF
       ./configure --with-php-config="${php_install_dir}/bin/php-config" --with-kerberos --with-imap --with-imap-ssl &&
       make -j "${THREAD}" && make install
     ) && [ -f "${phpExtensionDir}/imap.so" ]; then
-      echo 'extension=imap.so' > ${php_install_dir}/etc/php.d/04-imap.ini
+      PHP_Enable_IMAP || return 1
       echo "${CSUCCESS}PHP imap module installed successfully! ${CEND}"
       rm -rf "${imap_root}"
     else
